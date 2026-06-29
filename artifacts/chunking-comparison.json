@@ -1,0 +1,398 @@
+{
+    "sourceRoot": "/home/artem/IdeaProjects/OpenAiRAG/source/nowinandroid-main",
+    "sqlitePath": "/home/artem/IdeaProjects/OpenAiRAG/artifacts/rag-index.sqlite",
+    "strategySummaries": [
+        {
+            "strategy": "FIXED_SIZE",
+            "documentCount": 119,
+            "chunkCount": 165,
+            "averageTokens": 798.0424242424242,
+            "medianTokens": 800,
+            "minTokens": 504,
+            "maxTokens": 1489,
+            "averageChars": 4338.345454545454,
+            "chunksUnder500Tokens": 0,
+            "chunksBetween500And1000Tokens": 148,
+            "chunksOver1000Tokens": 17,
+            "uniqueFiles": 119,
+            "averageChunksPerFile": 1.3865546218487395
+        },
+        {
+            "strategy": "STRUCTURE_AWARE",
+            "documentCount": 119,
+            "chunkCount": 144,
+            "averageTokens": 618.8263888888889,
+            "medianTokens": 607,
+            "minTokens": 28,
+            "maxTokens": 1426,
+            "averageChars": 3439.1736111111113,
+            "chunksUnder500Tokens": 53,
+            "chunksBetween500And1000Tokens": 76,
+            "chunksOver1000Tokens": 15,
+            "uniqueFiles": 119,
+            "averageChunksPerFile": 1.2100840336134453
+        },
+        {
+            "strategy": "PARAGRAPH_AWARE",
+            "documentCount": 119,
+            "chunkCount": 163,
+            "averageTokens": 795.3803680981595,
+            "medianTokens": 789,
+            "minTokens": 154,
+            "maxTokens": 1437,
+            "averageChars": 4228.938650306748,
+            "chunksUnder500Tokens": 6,
+            "chunksBetween500And1000Tokens": 127,
+            "chunksOver1000Tokens": 30,
+            "uniqueFiles": 119,
+            "averageChunksPerFile": 1.3697478991596639
+        }
+    ],
+    "queryComparisons": [
+        {
+            "query": "How does Now in Android describe its architecture layers?",
+            "strategyHits": [
+                {
+                    "strategy": "FIXED_SIZE",
+                    "hits": [
+                        {
+                            "chunkId": "fixed_size-00000",
+                            "filePath": "docs/ArchitectureLearningJourney.md",
+                            "section": "full-document",
+                            "score": 0.9841769559376783,
+                            "preview": "# Architecture Learning Journey In this learning journey you will learn about the Now in Android app architecture: its layers, key classes and the interactions between them. ## Goa"
+                        },
+                        {
+                            "chunkId": "fixed_size-00000",
+                            "filePath": "AGENT.md",
+                            "section": "full-document",
+                            "score": 0.9798853260762931,
+                            "preview": "# Now in Android Project Now in Android is a native Android mobile application written in Kotlin. It provides regular news about Android development. Users can choose to follow top"
+                        },
+                        {
+                            "chunkId": "fixed_size-00000",
+                            "filePath": "AGENTS.md",
+                            "section": "full-document",
+                            "score": 0.9798853260762931,
+                            "preview": "# Now in Android Project Now in Android is a native Android mobile application written in Kotlin. It provides regular news about Android development. Users can choose to follow top"
+                        }
+                    ]
+                },
+                {
+                    "strategy": "STRUCTURE_AWARE",
+                    "hits": [
+                        {
+                            "chunkId": "structure_aware-00000",
+                            "filePath": "docs/ArchitectureLearningJourney.md",
+                            "section": "Architecture Learning Journey",
+                            "score": 0.985584093069465,
+                            "preview": "# Architecture Learning Journey In this learning journey you will learn about the Now in Android app architecture: its layers, key classes and the interactions between them. # Goal"
+                        },
+                        {
+                            "chunkId": "structure_aware-00000",
+                            "filePath": "AGENT.md",
+                            "section": "Now in Android Project",
+                            "score": 0.9803806853852499,
+                            "preview": "# Now in Android Project Now in Android is a native Android mobile application written in Kotlin. It provides regular news about Android development. Users can choose to follow top"
+                        },
+                        {
+                            "chunkId": "structure_aware-00000",
+                            "filePath": "AGENTS.md",
+                            "section": "Now in Android Project",
+                            "score": 0.9803806853852499,
+                            "preview": "# Now in Android Project Now in Android is a native Android mobile application written in Kotlin. It provides regular news about Android development. Users can choose to follow top"
+                        }
+                    ]
+                },
+                {
+                    "strategy": "PARAGRAPH_AWARE",
+                    "hits": [
+                        {
+                            "chunkId": "paragraph_aware-00000",
+                            "filePath": "docs/ArchitectureLearningJourney.md",
+                            "section": "Architecture Learning Journey",
+                            "score": 0.9840543356293623,
+                            "preview": "# Architecture Learning Journey # Architecture Learning Journey In this learning journey you will learn about the Now in Android app architecture: its layers, key classes and the i"
+                        },
+                        {
+                            "chunkId": "paragraph_aware-00000",
+                            "filePath": "AGENT.md",
+                            "section": "Now in Android Project",
+                            "score": 0.9801871805106451,
+                            "preview": "# Now in Android Project # Now in Android Project Now in Android is a native Android mobile application written in Kotlin. It provides regular news about Android development. Users"
+                        },
+                        {
+                            "chunkId": "paragraph_aware-00000",
+                            "filePath": "AGENTS.md",
+                            "section": "Now in Android Project",
+                            "score": 0.9801871805106451,
+                            "preview": "# Now in Android Project # Now in Android Project Now in Android is a native Android mobile application written in Kotlin. It provides regular news about Android development. Users"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "query": "How are build variants and flavors used in the app?",
+            "strategyHits": [
+                {
+                    "strategy": "FIXED_SIZE",
+                    "hits": [
+                        {
+                            "chunkId": "fixed_size-00001",
+                            "filePath": "README.md",
+                            "section": "full-document",
+                            "score": 0.9781797434123485,
+                            "preview": "detail in the [architecture learning journey](docs/ArchitectureLearningJourney.md). # Modularization The **Now in Android** app has been fully modularized and you can find the deta"
+                        },
+                        {
+                            "chunkId": "fixed_size-00000",
+                            "filePath": "docs/ArchitectureLearningJourney.md",
+                            "section": "full-document",
+                            "score": 0.9759367651437056,
+                            "preview": "# Architecture Learning Journey In this learning journey you will learn about the Now in Android app architecture: its layers, key classes and the interactions between them. ## Goa"
+                        },
+                        {
+                            "chunkId": "fixed_size-00002",
+                            "filePath": "docs/ModularizationLearningJourney.md",
+                            "section": "full-document",
+                            "score": 0.9759304771184782,
+                            "preview": "ViewModels which read data from other modules.<br> Examples include:<br> <ul> <li><a href=\"https://github.com/android/nowinandroid/tree/main/feature/topic/impl\"><code>feature:topic"
+                        }
+                    ]
+                },
+                {
+                    "strategy": "STRUCTURE_AWARE",
+                    "hits": [
+                        {
+                            "chunkId": "structure_aware-00001",
+                            "filePath": "README.md",
+                            "section": "Testing",
+                            "score": 0.9782907275794778,
+                            "preview": "app should be loaded from. The `demo` flavor uses static local data to allow immediate building and exploring of the UI. The `prod` flavor makes real network calls to a backend ser"
+                        },
+                        {
+                            "chunkId": "structure_aware-00001",
+                            "filePath": "docs/ArchitectureLearningJourney.md",
+                            "section": "Example: Displaying news on the For You screen",
+                            "score": 0.9778944047715895,
+                            "preview": "# Example: Displaying news on the For You screen When the app is first run it will attempt to load a list of news resources from a remote server (when the `prod` build flavor is se"
+                        },
+                        {
+                            "chunkId": "structure_aware-00001",
+                            "filePath": "docs/ModularizationLearningJourney.md",
+                            "section": "Examples",
+                            "score": 0.976885967738741,
+                            "preview": "# Examples <table> <tr> <td><strong>Name</strong> </td> <td><strong>Responsibilities</strong> </td> <td><strong>Key classes and good examples</strong> </td> </tr> <tr> <td><code>ap"
+                        }
+                    ]
+                },
+                {
+                    "strategy": "PARAGRAPH_AWARE",
+                    "hits": [
+                        {
+                            "chunkId": "paragraph_aware-00001",
+                            "filePath": "README.md",
+                            "section": "paragraph-26",
+                            "score": 0.9780271144479759,
+                            "preview": "has been fully modularized and you can find the detailed guidance and description of the modularization strategy used in [modularization learning journey](docs/ModularizationLearni"
+                        },
+                        {
+                            "chunkId": "paragraph_aware-00001",
+                            "filePath": "docs/ModularizationLearningJourney.md",
+                            "section": "paragraph-17",
+                            "score": 0.9777231995866225,
+                            "preview": "`TopLevelDestination`. The `app` module depends on all `feature` modules and required `core` modules. ### Feature modules These are feature-specific modules that handle a single re"
+                        },
+                        {
+                            "chunkId": "paragraph_aware-00000",
+                            "filePath": "docs/ArchitectureLearningJourney.md",
+                            "section": "Architecture Learning Journey",
+                            "score": 0.9763694225303001,
+                            "preview": "# Architecture Learning Journey # Architecture Learning Journey In this learning journey you will learn about the Now in Android app architecture: its layers, key classes and the i"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "query": "What does the project say about WorkManager sync?",
+            "strategyHits": [
+                {
+                    "strategy": "FIXED_SIZE",
+                    "hits": [
+                        {
+                            "chunkId": "fixed_size-00001",
+                            "filePath": "docs/ArchitectureLearningJourney.md",
+                            "section": "full-document",
+                            "score": 0.9776306581732684,
+                            "preview": "> <tr> <td>2 </td> <td>The <code>ForYouViewModel</code> calls <code>GetUserNewsResourcesUseCase</code> to obtain a stream of news resources with their bookmarked/saved state. No it"
+                        },
+                        {
+                            "chunkId": "fixed_size-00003",
+                            "filePath": "docs/ArchitectureLearningJourney.md",
+                            "section": "full-document",
+                            "score": 0.9762819416301579,
+                            "preview": "/room\">Room/SQLite</a> </td> <td>Persistent relational data associated with Topics </td> </tr> <tr> <td>NiaPreferencesDataSource </td> <td><a href=\"https://developer.android.com/to"
+                        },
+                        {
+                            "chunkId": "fixed_size-00004",
+                            "filePath": "docs/ArchitectureLearningJourney.md",
+                            "section": "full-document",
+                            "score": 0.975245106366237,
+                            "preview": "on For You screen** The feed (a list) of news resources on the For You screen is modeled using `NewsFeedUiState`. This is a sealed interface which creates a hierarchy of two possib"
+                        }
+                    ]
+                },
+                {
+                    "strategy": "STRUCTURE_AWARE",
+                    "hits": [
+                        {
+                            "chunkId": "structure_aware-00002",
+                            "filePath": "docs/ArchitectureLearningJourney.md",
+                            "section": "Example: Displaying news on the For You screen",
+                            "score": 0.9792958016595994,
+                            "preview": "</code> receives the network response from the remote server. </td> <td><code>RetrofitNiaNetwork.getNewsResources</code> </td> </tr> <tr> <td>8 </td> <td><code>OfflineFirstNewsRepo"
+                        },
+                        {
+                            "chunkId": "structure_aware-00000",
+                            "filePath": "sync/work/src/main/kotlin/com/google/samples/apps/nowinandroid/sync/workers/SyncWorker.kt",
+                            "section": "SyncWorker",
+                            "score": 0.9791761219400659,
+                            "preview": "internal class SyncWorker @AssistedInject constructor( @Assisted private val appContext: Context, @Assisted workerParams: WorkerParameters, private val niaPreferences: NiaPreferenc"
+                        },
+                        {
+                            "chunkId": "structure_aware-00004",
+                            "filePath": "docs/ArchitectureLearningJourney.md",
+                            "section": "UI Layer",
+                            "score": 0.9785060219063904,
+                            "preview": "received by any listening clients. This approach ensures that the read and write concerns of the app are separate and do not interfere with each other. In the case of errors during"
+                        }
+                    ]
+                },
+                {
+                    "strategy": "PARAGRAPH_AWARE",
+                    "hits": [
+                        {
+                            "chunkId": "paragraph_aware-00000",
+                            "filePath": "sync/work/src/main/kotlin/com/google/samples/apps/nowinandroid/sync/workers/SyncWorker.kt",
+                            "section": "SyncWorker.kt",
+                            "score": 0.9819456008045496,
+                            "preview": "# SyncWorker.kt /* * Copyright 2022 The Android Open Source Project * * Licensed under the Apache License, Version 2.0 (the \"License\"); * you may not use this file except in compli"
+                        },
+                        {
+                            "chunkId": "paragraph_aware-00001",
+                            "filePath": "docs/ArchitectureLearningJourney.md",
+                            "section": "paragraph-18",
+                            "score": 0.9815867344998087,
+                            "preview": "<table> <tr> <td><strong>Step</strong> </td> <td><strong>Description</strong> </td> <td><strong>Code </strong> </td> </tr> <tr> <td>1 </td> <td>On app startup, a <a href=\"https://d"
+                        },
+                        {
+                            "chunkId": "paragraph_aware-00000",
+                            "filePath": "core/data/src/main/kotlin/com/google/samples/apps/nowinandroid/core/data/SyncUtilities.kt",
+                            "section": "SyncUtilities.kt",
+                            "score": 0.980877346008748,
+                            "preview": "# SyncUtilities.kt /* * Copyright 2022 The Android Open Source Project * * Licensed under the Apache License, Version 2.0 (the \"License\"); * you may not use this file except in com"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "query": "How are screenshot tests described in the documentation?",
+            "strategyHits": [
+                {
+                    "strategy": "FIXED_SIZE",
+                    "hits": [
+                        {
+                            "chunkId": "fixed_size-00002",
+                            "filePath": "README.md",
+                            "section": "full-document",
+                            "score": 0.9814342288674454,
+                            "preview": "in Android has [screenshot tests](https://github.com/android/nowinandroid/blob/main/app/src/testDemo/kotlin/com/google/samples/apps/nowinandroid/ui/NiaAppScreenSizesScreenshotTests"
+                        },
+                        {
+                            "chunkId": "fixed_size-00004",
+                            "filePath": "docs/ArchitectureLearningJourney.md",
+                            "section": "full-document",
+                            "score": 0.9739891013433065,
+                            "preview": "on For You screen** The feed (a list) of news resources on the For You screen is modeled using `NewsFeedUiState`. This is a sealed interface which creates a hierarchy of two possib"
+                        },
+                        {
+                            "chunkId": "fixed_size-00001",
+                            "filePath": "core/designsystem/src/main/kotlin/com/google/samples/apps/nowinandroid/core/designsystem/component/scrollbar/ScrollbarExt.kt",
+                            "section": "full-document",
+                            "score": 0.9696400034305889,
+                            "preview": "= 0) return@snapshotFlow null val visibleItemsInfo = layoutInfo.visibleItemsInfo if (visibleItemsInfo.isEmpty()) return@snapshotFlow null val firstIndex = min( a = interpolateFirst"
+                        }
+                    ]
+                },
+                {
+                    "strategy": "STRUCTURE_AWARE",
+                    "hits": [
+                        {
+                            "chunkId": "structure_aware-00001",
+                            "filePath": "README.md",
+                            "section": "Testing",
+                            "score": 0.973312217517142,
+                            "preview": "app should be loaded from. The `demo` flavor uses static local data to allow immediate building and exploring of the UI. The `prod` flavor makes real network calls to a backend ser"
+                        },
+                        {
+                            "chunkId": "structure_aware-00000",
+                            "filePath": "benchmarks/src/main/kotlin/com/google/samples/apps/nowinandroid/interests/ScrollTopicListPowerMetricsBenchmark.kt",
+                            "section": "ScrollTopicListPowerMetricsBenchmark",
+                            "score": 0.9731150798033112,
+                            "preview": "class ScrollTopicListPowerMetricsBenchmark { @get:Rule val benchmarkRule = MacrobenchmarkRule() private val categories = PowerCategory.entries .associateWith { PowerCategoryDisplay"
+                        },
+                        {
+                            "chunkId": "structure_aware-00000",
+                            "filePath": "benchmarks/src/main/kotlin/com/google/samples/apps/nowinandroid/startup/StartupBenchmark.kt",
+                            "section": "StartupBenchmark",
+                            "score": 0.9730011059799256,
+                            "preview": "class StartupBenchmark { @get:Rule val benchmarkRule = MacrobenchmarkRule() @Test fun startupWithoutPreCompilation() = startup(CompilationMode.None()) @Test fun startupWithPartialC"
+                        }
+                    ]
+                },
+                {
+                    "strategy": "PARAGRAPH_AWARE",
+                    "hits": [
+                        {
+                            "chunkId": "paragraph_aware-00002",
+                            "filePath": "README.md",
+                            "section": "paragraph-44",
+                            "score": 0.9819154160218672,
+                            "preview": ". - `recordRoborazziDemoDebug` record new \"known correct\" screenshots. Use this command when you have made changes to the UI and manually verified that they are rendered correctly."
+                        },
+                        {
+                            "chunkId": "paragraph_aware-00004",
+                            "filePath": "feature/foryou/impl/src/main/kotlin/com/google/samples/apps/nowinandroid/feature/foryou/impl/ForYouScreen.kt",
+                            "section": "paragraph-14",
+                            "score": 0.9743501154677173,
+                            "preview": "of the for you screen. * Depending on the [onboardingUiState], this might emit no items. * */ private fun LazyStaggeredGridScope.onboarding( onboardingUiState: OnboardingUiState, o"
+                        },
+                        {
+                            "chunkId": "paragraph_aware-00000",
+                            "filePath": "core/testing/src/main/kotlin/com/google/samples/apps/nowinandroid/core/testing/data/TopicsTestData.kt",
+                            "section": "TopicsTestData.kt",
+                            "score": 0.9742747020868848,
+                            "preview": "# TopicsTestData.kt /* * Copyright 2022 The Android Open Source Project * * Licensed under the Apache License, Version 2.0 (the \"License\"); * you may not use this file except in co"
+                        }
+                    ]
+                }
+            ]
+        }
+    ],
+    "timings": {
+        "documentLoadingMs": 709,
+        "fixedChunkingMs": 138,
+        "fixedEmbeddingMs": 334709,
+        "structureChunkingMs": 230,
+        "structureEmbeddingMs": 228803,
+        "paragraphChunkingMs": 87,
+        "paragraphEmbeddingMs": 325066,
+        "sqliteWriteMs": 298,
+        "queryEmbeddingMs": 626,
+        "reportWriteMs": 36,
+        "totalMs": 890791
+    }
+}
