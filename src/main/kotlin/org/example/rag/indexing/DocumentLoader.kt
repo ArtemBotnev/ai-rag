@@ -1,5 +1,8 @@
-package org.example.rag
+package org.example.rag.indexing
 
+import org.example.rag.chunking.TextTokenizer
+import org.example.rag.model.ContentType
+import org.example.rag.model.SourceDocument
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files

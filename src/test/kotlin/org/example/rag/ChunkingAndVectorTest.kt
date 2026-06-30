@@ -1,5 +1,11 @@
 package org.example.rag
 
+import org.example.rag.chunking.ChunkingConfig
+import org.example.rag.chunking.FixedSizeChunker
+import org.example.rag.chunking.ParagraphAwareChunker
+import org.example.rag.model.ContentType
+import org.example.rag.model.SourceDocument
+import org.example.rag.retrieval.VectorMath
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue

@@ -1,4 +1,4 @@
-package org.example.rag
+package org.example.rag.retrieval
 
 import kotlin.math.sqrt
 

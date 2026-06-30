@@ -1,4 +1,4 @@
-package org.example.rag
+package org.example.rag.model
 
 import kotlinx.serialization.Serializable
 

@@ -1,5 +1,8 @@
-package org.example.rag
+package org.example.rag.storage
 
+import org.example.rag.model.Chunk
+import org.example.rag.model.ChunkingStrategy
+import org.example.rag.model.ContentType
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Path
@@ -83,6 +86,42 @@ class SqliteIndexStore(
         }
     }
 
+    fun loadByStrategy(strategy: ChunkingStrategy): List<Chunk> =
+        connection.prepareStatement(
+            """
+            select strategy, chunk_id, source, title, file_path, section, content_type,
+                   start_offset, end_offset, token_count, char_count, embedding_blob, text_content
+            from chunks
+            where strategy = ?
+            order by id
+            """.trimIndent()
+        ).use { select ->
+            select.setString(1, strategy.name)
+            select.executeQuery().use { resultSet ->
+                buildList {
+                    while (resultSet.next()) {
+                        add(
+                            Chunk(
+                                strategy = ChunkingStrategy.valueOf(resultSet.getString("strategy")),
+                                chunkId = resultSet.getString("chunk_id"),
+                                source = resultSet.getString("source"),
+                                title = resultSet.getString("title"),
+                                filePath = resultSet.getString("file_path"),
+                                section = resultSet.getString("section"),
+                                contentType = ContentType.valueOf(resultSet.getString("content_type")),
+                                startOffset = resultSet.getInt("start_offset"),
+                                endOffset = resultSet.getInt("end_offset"),
+                                tokenCount = resultSet.getInt("token_count"),
+                                charCount = resultSet.getInt("char_count"),
+                                text = resultSet.getString("text_content"),
+                                embedding = decodeEmbedding(resultSet.getBytes("embedding_blob")),
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
     override fun close() {
         connection.close()
     }
@@ -94,5 +133,14 @@ class SqliteIndexStore(
             buffer.putFloat(value.toFloat())
         }
         return buffer.array()
+    }
+
+    private fun decodeEmbedding(bytes: ByteArray): List<Double> {
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        return buildList {
+            while (buffer.remaining() >= Float.SIZE_BYTES) {
+                add(buffer.float.toDouble())
+            }
+        }
     }
 }

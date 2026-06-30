@@ -1,7 +1,8 @@
-package org.example.rag
+package org.example.rag.indexing
 
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import org.example.rag.model.ComparisonReport
 import java.nio.file.Path
 import kotlin.io.path.writeText
 

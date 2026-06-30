@@ -1,4 +1,10 @@
-package org.example.rag
+package org.example.rag.chunking
+
+import org.example.rag.model.Chunk
+import org.example.rag.model.ChunkingStrategy
+import org.example.rag.model.ContentType
+import org.example.rag.model.SourceDocument
+import org.example.rag.model.TokenSlice
 
 private data class SectionUnit(
     val section: String,

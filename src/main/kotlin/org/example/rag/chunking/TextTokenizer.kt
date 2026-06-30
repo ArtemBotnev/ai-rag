@@ -1,4 +1,6 @@
-package org.example.rag
+package org.example.rag.chunking
+
+import org.example.rag.model.TokenSlice
 
 private val tokenRegex = Regex("\\w+|[^\\w\\s]", setOf(RegexOption.MULTILINE))
 

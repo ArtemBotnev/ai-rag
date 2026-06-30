@@ -1,5 +1,22 @@
-package org.example.rag
+package org.example.rag.indexing
 
+import org.example.rag.chunking.Chunker
+import org.example.rag.chunking.ChunkingConfig
+import org.example.rag.chunking.FixedSizeChunker
+import org.example.rag.chunking.ParagraphAwareChunker
+import org.example.rag.chunking.StructureAwareChunker
+import org.example.rag.inference.OllamaEmbeddingClient
+import org.example.rag.model.Chunk
+import org.example.rag.model.ChunkingStrategy
+import org.example.rag.model.ComparisonReport
+import org.example.rag.model.QueryComparison
+import org.example.rag.model.QueryHit
+import org.example.rag.model.SourceDocument
+import org.example.rag.model.StrategyHits
+import org.example.rag.model.StrategySummary
+import org.example.rag.model.TimingSummary
+import org.example.rag.retrieval.VectorMath
+import org.example.rag.storage.SqliteIndexStore
 import java.nio.file.Path
 
 class IndexingPipeline(
