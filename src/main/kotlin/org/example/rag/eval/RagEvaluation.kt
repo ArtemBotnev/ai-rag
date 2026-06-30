@@ -20,6 +20,7 @@ data class RetrievedEvidence(
 data class EvaluatedAnswer(
     val model: String,
     val answer: String,
+    val responseTimeMs: Long,
     val expectationCoverage: Double,
     val matchedChecks: Int,
     val totalChecks: Int,
@@ -45,6 +46,8 @@ data class EvaluationSummary(
     val averageWithoutRagCoverage: Double,
     val averageWithRagCoverage: Double,
     val averageWithRagSourceCoverage: Double,
+    val averageWithoutRagResponseTimeMs: Double,
+    val averageWithRagResponseTimeMs: Double,
     val withRagWins: Int,
     val withoutRagWins: Int,
     val ties: Int,
@@ -69,11 +72,11 @@ class RagQualityEvaluator(
     fun evaluate(questions: List<ControlQuestion> = ControlQuestions.load()): RagEvaluationReport {
         val results = questions.map { question ->
             println("Evaluating ${question.id}: ${question.question}")
-            val withoutRagAnswer = agent.answerWithoutRag(question.question)
-            val withRagAnswer = agent.answerWithRag(question.question, topK = topK)
-            val withoutRag = evaluateAnswer(question, withoutRagAnswer)
-            val withRag = evaluateAnswer(question, withRagAnswer)
-            ControlQuestionResult(
+            val withoutRagTimed = measureAnswer { agent.answerWithoutRag(question.question) }
+            val withRagTimed = measureAnswer { agent.answerWithRag(question.question, topK = topK) }
+            val withoutRag = evaluateAnswer(question, withoutRagTimed.answer, withoutRagTimed.responseTimeMs)
+            val withRag = evaluateAnswer(question, withRagTimed.answer, withRagTimed.responseTimeMs)
+            val result = ControlQuestionResult(
                 id = question.id,
                 question = question.question,
                 expectation = question.expectation,
@@ -82,6 +85,8 @@ class RagQualityEvaluator(
                 withRag = withRag,
                 verdict = compare(withoutRag, withRag),
             )
+            printIntermediateResult(result)
+            result
         }
 
         val withRagWins = results.count { it.verdict == "WITH_RAG" }
@@ -99,6 +104,8 @@ class RagQualityEvaluator(
                 averageWithoutRagCoverage = results.map { it.withoutRag.expectationCoverage }.averageOrZero(),
                 averageWithRagCoverage = results.map { it.withRag.expectationCoverage }.averageOrZero(),
                 averageWithRagSourceCoverage = results.map { it.withRag.sourceCoverage ?: 0.0 }.averageOrZero(),
+                averageWithoutRagResponseTimeMs = results.map { it.withoutRag.responseTimeMs.toDouble() }.averageOrZero(),
+                averageWithRagResponseTimeMs = results.map { it.withRag.responseTimeMs.toDouble() }.averageOrZero(),
                 withRagWins = withRagWins,
                 withoutRagWins = withoutRagWins,
                 ties = ties,
@@ -106,7 +113,7 @@ class RagQualityEvaluator(
         )
     }
 
-    private fun evaluateAnswer(question: ControlQuestion, answer: AgentAnswer): EvaluatedAnswer {
+    private fun evaluateAnswer(question: ControlQuestion, answer: AgentAnswer, responseTimeMs: Long): EvaluatedAnswer {
         val normalizedAnswer = answer.answer.lowercase()
         val matchedChecks = question.expectationChecks.count { alternatives ->
             alternatives.any { keyword -> normalizedAnswer.contains(keyword.lowercase()) }
@@ -122,6 +129,7 @@ class RagQualityEvaluator(
         return EvaluatedAnswer(
             model = answer.model,
             answer = answer.answer,
+            responseTimeMs = responseTimeMs,
             expectationCoverage = if (question.expectationChecks.isEmpty()) {
                 1.0
             } else {
@@ -151,5 +159,40 @@ class RagQualityEvaluator(
             else -> "TIE"
         }
 
+    private fun measureAnswer(block: () -> AgentAnswer): TimedAnswer {
+        val startedAt = System.nanoTime()
+        val answer = block()
+        val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
+        return TimedAnswer(answer = answer, responseTimeMs = elapsedMs)
+    }
+
+    private fun printIntermediateResult(result: ControlQuestionResult) {
+        println(
+            "  without RAG: ${result.withoutRag.responseTimeMs.formatDuration()}, " +
+                "coverage=${"%.2f".format(result.withoutRag.expectationCoverage)} " +
+                "(${result.withoutRag.matchedChecks}/${result.withoutRag.totalChecks})"
+        )
+        println(
+            "  with RAG: ${result.withRag.responseTimeMs.formatDuration()}, " +
+                "coverage=${"%.2f".format(result.withRag.expectationCoverage)} " +
+                "(${result.withRag.matchedChecks}/${result.withRag.totalChecks}), " +
+                "sourceCoverage=${"%.2f".format(result.withRag.sourceCoverage ?: 0.0)}"
+        )
+        println("  verdict: ${result.verdict}")
+    }
+
     private fun List<Double>.averageOrZero(): Double = if (isEmpty()) 0.0 else average()
+
+    private fun Long.formatDuration(): String {
+        val safe = coerceAtLeast(0)
+        val minutes = safe / 60_000
+        val seconds = (safe % 60_000) / 1_000
+        val millis = safe % 1_000
+        return "${minutes}m ${seconds.toString().padStart(2, '0')}s ${millis.toString().padStart(3, '0')}ms"
+    }
+
+    private data class TimedAnswer(
+        val answer: AgentAnswer,
+        val responseTimeMs: Long,
+    )
 }

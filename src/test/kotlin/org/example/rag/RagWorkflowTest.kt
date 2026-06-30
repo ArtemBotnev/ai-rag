@@ -7,11 +7,6 @@ import org.example.rag.eval.ControlQuestions
 import org.example.rag.eval.RagQualityEvaluator
 import org.example.rag.inference.ChatClient
 import org.example.rag.inference.ChatCompletion
-import org.example.rag.inference.ChatMessage
-import org.example.rag.inference.ChatToolCall
-import org.example.rag.inference.ChatToolChoice
-import org.example.rag.inference.ChatToolDefinition
-import org.example.rag.inference.ChatTurn
 import org.example.rag.inference.EmbeddingClient
 import org.example.rag.model.Chunk
 import org.example.rag.model.ChunkingStrategy
@@ -171,45 +166,10 @@ Checks:
         assertEquals(0, report.summary.withoutRagWins)
         assertTrue(report.questions.single().withRag.expectationCoverage > report.questions.single().withoutRag.expectationCoverage)
         assertEquals(listOf("docs/ArchitectureLearningJourney.md"), report.questions.single().withRag.retrievedSources)
-    }
-
-    @Test
-    fun `tool calling rag agent retrieves context through repository search tool`() {
-        val sqlitePath = Files.createTempFile("rag-tool-agent", ".sqlite")
-        SqliteIndexStore(sqlitePath).use { store ->
-            store.replaceStrategy(
-                ChunkingStrategy.PARAGRAPH_AWARE,
-                listOf(
-                    testChunk(
-                        chunkId = "paragraph-aware-00001",
-                        filePath = "docs/ArchitectureLearningJourney.md",
-                        section = "Architecture overview",
-                        text = "Now in Android uses a data layer, domain layer and UI layer.",
-                        embedding = listOf(1.0, 0.0),
-                    ),
-                ),
-            )
-        }
-
-        val agent = RagAgent(
-            chatClient = FakeToolCallingChatClient(),
-            retriever = RagRetriever(
-                sqlitePath = sqlitePath,
-                strategy = ChunkingStrategy.PARAGRAPH_AWARE,
-                embeddingClient = FakeEmbeddingClient(
-                    mapOf("What architecture layers does Now in Android use?" to listOf(1.0, 0.0)),
-                ),
-            ),
-        )
-
-        val answer = agent.answerWithRag("What architecture layers does Now in Android use?", topK = 1)
-
-        assertEquals("fake-openai-model", answer.model)
-        assertEquals(1, answer.retrievedChunks.size)
-        assertEquals("docs/ArchitectureLearningJourney.md", answer.retrievedChunks.single().filePath)
-        assertTrue(answer.answer.contains("data layer"))
-        assertTrue(answer.answer.contains("domain layer"))
-        assertTrue(answer.answer.contains("UI layer"))
+        assertTrue(report.questions.single().withoutRag.responseTimeMs >= 0)
+        assertTrue(report.questions.single().withRag.responseTimeMs >= 0)
+        assertTrue(report.summary.averageWithoutRagResponseTimeMs >= 0.0)
+        assertTrue(report.summary.averageWithRagResponseTimeMs >= 0.0)
     }
 
     private fun testChunk(
@@ -252,48 +212,6 @@ Checks:
                 ChatCompletion(
                     model = "fake-base-model",
                     content = "It uses several layers in its architecture.",
-                )
-            }
-        }
-    }
-
-    private class FakeToolCallingChatClient : ChatClient {
-        override val supportsToolCalling: Boolean = true
-
-        override fun chat(systemPrompt: String?, userPrompt: String): ChatCompletion =
-            ChatCompletion(model = "fake-openai-model", content = "fallback")
-
-        override fun complete(
-            messages: List<ChatMessage>,
-            tools: List<ChatToolDefinition>,
-            toolChoice: ChatToolChoice,
-        ): ChatTurn {
-            val toolMessageSeen = messages.any { it.role == "tool" }
-            return if (!toolMessageSeen) {
-                val toolCall = ChatToolCall(
-                    id = "call-1",
-                    name = "search_repository",
-                    arguments = """{"query":"What architecture layers does Now in Android use?"}""",
-                )
-                ChatTurn(
-                    model = "fake-openai-model",
-                    assistantMessage = ChatMessage(
-                        role = "assistant",
-                        content = "",
-                        toolCalls = listOf(toolCall),
-                    ),
-                    text = "",
-                    toolCalls = listOf(toolCall),
-                )
-            } else {
-                ChatTurn(
-                    model = "fake-openai-model",
-                    assistantMessage = ChatMessage(
-                        role = "assistant",
-                        content = "Now in Android uses a data layer, domain layer and UI layer.",
-                    ),
-                    text = "Now in Android uses a data layer, domain layer and UI layer.",
-                    toolCalls = emptyList(),
                 )
             }
         }

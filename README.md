@@ -1,25 +1,49 @@
 # OpenAiRAG
 
-Проект индексирует локальную базу документов, строит embeddings через Ollama, сохраняет чанки в SQLite и умеет отвечать на вопросы в двух режимах: `without RAG` и `with RAG`. Генерация ответов для `ask`, `compare` и `evaluate` идет через OpenAI, а Ollama остается источником embeddings для индексации и retrieval.
+Проект индексирует локальную базу документов, строит embeddings через Ollama, сохраняет чанки в SQLite и умеет отвечать на вопросы в двух режимах: `without RAG` и `with RAG`.
 
 ## Требования
 
 - JDK 21
 - Запущенный Ollama на `http://127.0.0.1:11434`
 - Загруженная embedding-модель `nomic-embed-text:latest`
-- OpenAI API key
-- OpenAI-модель для ответов
+- Текстовая LLM-модель для ответов
 
-OpenAI-конфигурация читается в таком порядке:
+Если переменная `OLLAMA_LLM_MODEL` не задана, приложение пытается выбрать первую не-embedding модель из `ollama tags`.
 
-1. CLI-аргументы `--openai-api-key`, `--openai-base-url`, `--openai-model`
-2. Переменные окружения `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`
-3. `local.properties` в корне проекта:
+Для медленных локальных моделей можно увеличить timeout chat-запроса. По умолчанию проект ждет `15` минут на один ответ LLM.
 
-```properties
-openai.api.key=...
-openai.baseUrl=https://api.openai.com/v1
-openai.model=gpt-4o
+## Быстрый запуск Ollama
+
+В проекте есть скрипт:
+
+```bash
+scripts/start-ollama.sh
+```
+
+Что он делает:
+
+1. Ищет Ollama сначала в `.tools/ollama/bin/ollama`, потом в `PATH`
+2. Проверяет, отвечает ли локальный API на `http://127.0.0.1:11434`
+3. Если сервер не поднят, запускает `ollama serve`
+4. Подтягивает `nomic-embed-text:latest` и chat-модель
+
+По умолчанию chat-модель для скрипта: `qwen2.5:7b-instruct`. Ее можно переопределить:
+
+```bash
+scripts/start-ollama.sh --llm-model qwen2.5:7b-instruct
+```
+
+Если нужно только поднять сервер без загрузки моделей:
+
+```bash
+scripts/start-ollama.sh --skip-pull
+```
+
+После запуска можно выставить:
+
+```bash
+export OLLAMA_LLM_MODEL=qwen2.5:7b-instruct
 ```
 
 ## Режимы `Main.kt`
@@ -64,7 +88,7 @@ openai.model=gpt-4o
 ./gradlew run --args='ask --no-rag --question "What architecture layers does Now in Android use?"'
 ```
 
-В этом режиме вопрос отправляется напрямую в OpenAI без поиска чанков. Ollama для него не нужен.
+В этом режиме вопрос отправляется напрямую в LLM без поиска чанков.
 
 ### 3. Один вопрос с RAG
 
@@ -74,9 +98,9 @@ openai.model=gpt-4o
 
 В этом режиме происходит цепочка:
 
-`question -> OpenAI tool call search_repository -> local retrieval -> final answer`
+`question -> retrieve top chunks -> question + context -> LLM`
 
-По умолчанию retrieval использует стратегию `PARAGRAPH_AWARE`. Для retrieval по-прежнему нужен Ollama, потому что query embedding должен быть совместим с индексом.
+По умолчанию retrieval использует стратегию `PARAGRAPH_AWARE`.
 
 ### 4. Сравнение ответа без RAG и с RAG
 
@@ -87,7 +111,7 @@ openai.model=gpt-4o
 Команда печатает:
 
 - ответ модели без RAG
-- ответ модели с RAG через OpenAI tool-calling
+- ответ модели с RAG
 - retrieved chunks для RAG-режима
 
 ### 5. Контрольный прогон по 10 вопросам
@@ -118,37 +142,34 @@ openai.model=gpt-4o
 - retrieved evidence
 - heuristic coverage summary
 
-## Параметры для `ask`, `compare`, `evaluate`
+## Общие параметры для `ask`, `compare`, `evaluate`
 
 ```text
 --output-dir <dir>
 --sqlite-path <path>
 --ollama-url <url>
---openai-api-key <key>
---openai-base-url <url>
---openai-model <model>
+--llm-model <model>
+--chat-timeout-minutes <n>
 --strategy <FIXED_SIZE|STRUCTURE_AWARE|PARAGRAPH_AWARE>
 --top-k <n>
 --control-questions <path>
 ```
 
-Пример с явной OpenAI-моделью и стратегией:
+Пример с явной моделью и стратегией:
 
 ```bash
-./gradlew run --args='compare --question "How are screenshot tests described in the documentation?" --openai-model gpt-4o --strategy PARAGRAPH_AWARE --top-k 4'
+./gradlew run --args='compare --question "How are screenshot tests described in the documentation?" --llm-model qwen2.5:7b-instruct --strategy PARAGRAPH_AWARE --top-k 4'
+```
+
+Пример с увеличенным timeout:
+
+```bash
+./gradlew run --args='ask --rag --question "What architecture layers does Now in Android use?" --llm-model qwen2.5:7b-instruct --chat-timeout-minutes 20'
 ```
 
 ## Важное замечание
 
 Для режимов `ask --rag`, `compare` и `evaluate` индекс должен уже существовать. Если `artifacts/rag-index.sqlite` еще не создан, сначала выполните `index`.
-
-Для `ask --no-rag` индекс и Ollama не нужны.
-
-Для `ask --rag`, `compare` и `evaluate` нужны:
-
-- готовый SQLite-индекс
-- доступный OpenAI API
-- доступный Ollama для query embeddings
 
 
 Контрольные вопросы теперь живут в `CONTROL_QUESTIONS.md`, а русский вариант в `CONTROL_QUESTIONS.ru.md`, поэтому их можно править отдельно от Kotlin-кода.

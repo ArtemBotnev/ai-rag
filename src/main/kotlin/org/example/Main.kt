@@ -1,7 +1,5 @@
 package org.example
 
-import org.example.config.OpenAiConfig
-import org.example.config.loadOpenAiConfig
 import org.example.rag.agent.AnswerMode
 import org.example.rag.agent.AgentAnswer
 import org.example.rag.agent.RagAgent
@@ -9,8 +7,8 @@ import org.example.rag.eval.ControlQuestions
 import org.example.rag.eval.RagEvaluationReporter
 import org.example.rag.eval.RagQualityEvaluator
 import org.example.rag.indexing.IndexingPipeline
+import org.example.rag.inference.OllamaChatClient
 import org.example.rag.inference.OllamaEmbeddingClient
-import org.example.rag.inference.OpenAiChatClient
 import org.example.rag.model.ChunkingStrategy
 import org.example.rag.retrieval.RagRetriever
 import java.nio.file.Path
@@ -54,8 +52,9 @@ private sealed interface Command {
 
 private data class RagRuntime(
     val sqlitePath: Path,
-    val ollamaBaseUrl: String,
-    val openAi: OpenAiConfig,
+    val baseUrl: String,
+    val chatModel: String?,
+    val chatTimeoutMinutes: Long,
     val retrievalStrategy: ChunkingStrategy,
     val topK: Int,
 )
@@ -137,16 +136,16 @@ private fun runEvaluate(command: Command.Evaluate) {
 }
 
 private fun buildAgent(runtime: RagRuntime, requireRetriever: Boolean): RagAgent {
-    val chatClient = OpenAiChatClient(
-        apiKey = runtime.openAi.apiKey,
-        baseUrl = runtime.openAi.baseUrl,
-        model = runtime.openAi.model,
+    val chatClient = OllamaChatClient(
+        baseUrl = runtime.baseUrl,
+        configuredModel = runtime.chatModel,
+        requestTimeoutMinutes = runtime.chatTimeoutMinutes,
     )
     val retriever = if (requireRetriever) {
         RagRetriever(
             sqlitePath = runtime.sqlitePath,
             strategy = runtime.retrievalStrategy,
-            embeddingClient = OllamaEmbeddingClient(baseUrl = runtime.ollamaBaseUrl),
+            embeddingClient = OllamaEmbeddingClient(baseUrl = runtime.baseUrl),
         )
     } else {
         null
@@ -235,8 +234,9 @@ private fun parseRuntime(parsed: ParsedArgs, outputDir: Path = Path.of("artifact
     return RagRuntime(
         sqlitePath = parsed.options["--sqlite-path"]?.let(Path::of)
             ?: effectiveOutputDir.resolve("rag-index.sqlite"),
-        ollamaBaseUrl = parsed.options["--ollama-url"] ?: "http://127.0.0.1:11434",
-        openAi = loadOpenAiConfig(parsed.options),
+        baseUrl = parsed.options["--ollama-url"] ?: "http://127.0.0.1:11434",
+        chatModel = parsed.options["--llm-model"],
+        chatTimeoutMinutes = parsed.options["--chat-timeout-minutes"]?.toLong() ?: 15L,
         retrievalStrategy = parsed.options["--strategy"]
             ?.let { ChunkingStrategy.valueOf(it.uppercase()) }
             ?: ChunkingStrategy.PARAGRAPH_AWARE,
@@ -285,10 +285,9 @@ private fun printUsage() {
     println("  --output-dir <dir>")
     println("  --sqlite-path <path>")
     println("  --ollama-url <url>")
+    println("  --llm-model <model>")
+    println("  --chat-timeout-minutes <n>")
     println("  --strategy <FIXED_SIZE|STRUCTURE_AWARE|PARAGRAPH_AWARE>")
     println("  --top-k <n>")
     println("  --control-questions <path>")
-    println("  --openai-api-key <key>")
-    println("  --openai-base-url <url>")
-    println("  --openai-model <model>")
 }

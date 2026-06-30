@@ -32,6 +32,8 @@ class RagEvaluationReporter(
         appendLine("| Avg without RAG coverage | ${"%.2f".format(report.summary.averageWithoutRagCoverage)} |")
         appendLine("| Avg with RAG coverage | ${"%.2f".format(report.summary.averageWithRagCoverage)} |")
         appendLine("| Avg with RAG source coverage | ${"%.2f".format(report.summary.averageWithRagSourceCoverage)} |")
+        appendLine("| Avg without RAG time | ${report.summary.averageWithoutRagResponseTimeMs.formatDuration()} |")
+        appendLine("| Avg with RAG time | ${report.summary.averageWithRagResponseTimeMs.formatDuration()} |")
         appendLine("| With RAG wins | ${report.summary.withRagWins} |")
         appendLine("| Without RAG wins | ${report.summary.withoutRagWins} |")
         appendLine("| Ties | ${report.summary.ties} |")
@@ -44,7 +46,9 @@ class RagEvaluationReporter(
             appendLine("- Expectation: ${question.expectation}")
             appendLine("- Expected sources: ${question.expectedSources.joinToString()}")
             appendLine("- Verdict: `${question.verdict}`")
+            appendLine("- Without RAG time: ${question.withoutRag.responseTimeMs.formatDuration()}")
             appendLine("- Without RAG coverage: ${"%.2f".format(question.withoutRag.expectationCoverage)} (${question.withoutRag.matchedChecks}/${question.withoutRag.totalChecks})")
+            appendLine("- With RAG time: ${question.withRag.responseTimeMs.formatDuration()}")
             appendLine("- With RAG coverage: ${"%.2f".format(question.withRag.expectationCoverage)} (${question.withRag.matchedChecks}/${question.withRag.totalChecks})")
             appendLine("- With RAG source coverage: ${"%.2f".format(question.withRag.sourceCoverage ?: 0.0)}")
             appendLine()
@@ -66,5 +70,16 @@ class RagEvaluationReporter(
                 appendLine()
             }
         }
+    }
+
+    private fun Double.formatDuration(): String =
+        toLong().formatDuration()
+
+    private fun Long.formatDuration(): String {
+        val safe = coerceAtLeast(0)
+        val minutes = safe / 60_000
+        val seconds = (safe % 60_000) / 1_000
+        val millis = safe % 1_000
+        return "${minutes}m ${seconds.toString().padStart(2, '0')}s ${millis.toString().padStart(3, '0')}ms"
     }
 }
