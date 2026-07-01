@@ -11,6 +11,8 @@ import org.example.rag.inference.OllamaChatClient
 import org.example.rag.inference.OllamaEmbeddingClient
 import org.example.rag.model.ChunkingStrategy
 import org.example.rag.retrieval.RagRetriever
+import org.example.rag.retrieval.RetrievalConfig
+import org.example.rag.retrieval.RetrievalMode
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
 
@@ -56,7 +58,11 @@ private data class RagRuntime(
     val chatModel: String?,
     val chatTimeoutMinutes: Long,
     val retrievalStrategy: ChunkingStrategy,
-    val topK: Int,
+    val retrievalMode: RetrievalMode,
+    val topKBefore: Int,
+    val topKAfter: Int,
+    val relevanceThreshold: Double,
+    val queryRewrite: Boolean,
 )
 
 private data class ParsedArgs(
@@ -94,7 +100,7 @@ private fun runIndex(command: Command.Index) {
 private fun runAsk(command: Command.Ask) {
     val agent = buildAgent(command.runtime, requireRetriever = command.useRag)
     val answer = if (command.useRag) {
-        agent.answerWithRag(command.question, topK = command.runtime.topK)
+        agent.answerWithRag(command.question, retrievalConfig = command.runtime.activeRetrievalConfig())
     } else {
         agent.answerWithoutRag(command.question)
     }
@@ -104,13 +110,17 @@ private fun runAsk(command: Command.Ask) {
 private fun runCompare(command: Command.Compare) {
     val agent = buildAgent(command.runtime, requireRetriever = true)
     val withoutRag = agent.answerWithoutRag(command.question)
-    val withRag = agent.answerWithRag(command.question, topK = command.runtime.topK)
+    val baselineRag = agent.answerWithRag(command.question, retrievalConfig = command.runtime.baselineRetrievalConfig())
+    val improvedRag = agent.answerWithRag(command.question, retrievalConfig = command.runtime.improvedRetrievalConfig())
 
     println("=== WITHOUT RAG ===")
     printAnswer(withoutRag)
     println()
-    println("=== WITH RAG ===")
-    printAnswer(withRag)
+    println("=== RAG BASELINE ===")
+    printAnswer(baselineRag)
+    println()
+    println("=== RAG IMPROVED ===")
+    printAnswer(improvedRag)
 }
 
 private fun runEvaluate(command: Command.Evaluate) {
@@ -121,7 +131,8 @@ private fun runEvaluate(command: Command.Evaluate) {
         agent = agent,
         sqlitePath = command.runtime.sqlitePath,
         retrievalStrategy = command.runtime.retrievalStrategy,
-        topK = command.runtime.topK,
+        baselineConfig = command.runtime.baselineRetrievalConfig(),
+        improvedConfig = command.runtime.improvedRetrievalConfig(),
     ).evaluate(questions)
 
     val jsonPath = command.outputDir.resolve("rag-quality-comparison.json")
@@ -130,7 +141,8 @@ private fun runEvaluate(command: Command.Evaluate) {
 
     println("Evaluation report (md): ${markdownPath.toAbsolutePath()}")
     println("Evaluation report (json): ${jsonPath.toAbsolutePath()}")
-    println("With RAG wins: ${report.summary.withRagWins}")
+    println("Baseline RAG wins: ${report.summary.baselineRagWins}")
+    println("Improved RAG wins: ${report.summary.improvedRagWins}")
     println("Without RAG wins: ${report.summary.withoutRagWins}")
     println("Ties: ${report.summary.ties}")
 }
@@ -158,9 +170,23 @@ private fun printAnswer(answer: AgentAnswer) {
     println("Question: ${answer.question}")
     println("Model: ${answer.model}")
     if (answer.mode == AnswerMode.WITH_RAG) {
+        answer.retrieval?.let { retrieval ->
+            println("Retrieval mode: ${retrieval.mode}")
+            if (!retrieval.rewrittenQuery.isNullOrBlank()) {
+                println("Rewritten query: ${retrieval.rewrittenQuery}")
+            }
+            println("Top-K before: ${retrieval.topKBefore}")
+            println("Top-K after: ${retrieval.topKAfter}")
+            retrieval.relevanceThreshold?.let { threshold ->
+                println("Relevance threshold: ${"%.2f".format(threshold)}")
+            }
+        }
         println("Retrieved chunks:")
         answer.retrievedChunks.forEachIndexed { index, chunk ->
-            println("${index + 1}. ${chunk.filePath} / ${chunk.section} / score=${"%.4f".format(chunk.score)}")
+            println(
+                "${index + 1}. ${chunk.filePath} / ${chunk.section} / " +
+                    "score=${"%.4f".format(chunk.score)} / similarity=${"%.4f".format(chunk.similarityScore)}"
+            )
         }
     }
     println()
@@ -240,9 +266,41 @@ private fun parseRuntime(parsed: ParsedArgs, outputDir: Path = Path.of("artifact
         retrievalStrategy = parsed.options["--strategy"]
             ?.let { ChunkingStrategy.valueOf(it.uppercase()) }
             ?: ChunkingStrategy.PARAGRAPH_AWARE,
-        topK = parsed.options["--top-k"]?.toInt() ?: 4,
+        retrievalMode = parsed.options["--retrieval-mode"]
+            ?.let { RetrievalMode.valueOf(it.uppercase()) }
+            ?: RetrievalMode.IMPROVED,
+        topKBefore = parsed.options["--top-k-before"]?.toInt()
+            ?: ((parsed.options["--top-k-after"] ?: parsed.options["--top-k"])?.toInt()?.coerceAtLeast(4)?.times(2))
+            ?: 8,
+        topKAfter = (parsed.options["--top-k-after"] ?: parsed.options["--top-k"])?.toInt() ?: 4,
+        relevanceThreshold = parsed.options["--relevance-threshold"]?.toDouble() ?: 0.45,
+        queryRewrite = parsed.options["--query-rewrite"]?.let(::parseBooleanFlag) ?: true,
     )
 }
+
+private fun RagRuntime.activeRetrievalConfig(): RetrievalConfig =
+    when (retrievalMode) {
+        RetrievalMode.BASELINE -> baselineRetrievalConfig()
+        RetrievalMode.IMPROVED -> improvedRetrievalConfig()
+    }
+
+private fun RagRuntime.baselineRetrievalConfig(): RetrievalConfig =
+    RetrievalConfig(
+        mode = RetrievalMode.BASELINE,
+        topKBefore = topKAfter,
+        topKAfter = topKAfter,
+        relevanceThreshold = 0.0,
+        enableQueryRewrite = false,
+    )
+
+private fun RagRuntime.improvedRetrievalConfig(): RetrievalConfig =
+    RetrievalConfig(
+        mode = RetrievalMode.IMPROVED,
+        topKBefore = topKBefore,
+        topKAfter = topKAfter,
+        relevanceThreshold = relevanceThreshold,
+        enableQueryRewrite = queryRewrite,
+    )
 
 private fun parseArgs(args: List<String>): ParsedArgs {
     val options = linkedMapOf<String, String>()
@@ -272,6 +330,13 @@ private fun parseArgs(args: List<String>): ParsedArgs {
     return ParsedArgs(options = options, flags = flags, positionals = positionals)
 }
 
+private fun parseBooleanFlag(value: String): Boolean =
+    when (value.lowercase()) {
+        "1", "true", "yes", "on" -> true
+        "0", "false", "no", "off" -> false
+        else -> error("Unsupported boolean value `$value`. Use on/off, true/false, yes/no or 1/0.")
+    }
+
 private fun printUsage() {
     println("Usage:")
     println("  ./gradlew run")
@@ -288,6 +353,11 @@ private fun printUsage() {
     println("  --llm-model <model>")
     println("  --chat-timeout-minutes <n>")
     println("  --strategy <FIXED_SIZE|STRUCTURE_AWARE|PARAGRAPH_AWARE>")
+    println("  --retrieval-mode <BASELINE|IMPROVED>")
     println("  --top-k <n>")
+    println("  --top-k-before <n>")
+    println("  --top-k-after <n>")
+    println("  --relevance-threshold <0..1>")
+    println("  --query-rewrite <on|off>")
     println("  --control-questions <path>")
 }

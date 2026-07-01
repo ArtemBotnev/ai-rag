@@ -1,6 +1,14 @@
 # OpenAiRAG
 
-Проект индексирует локальную базу документов, строит embeddings через Ollama, сохраняет чанки в SQLite и умеет отвечать на вопросы в двух режимах: `without RAG` и `with RAG`.
+Проект индексирует локальную базу документов, строит embeddings через Ollama, сохраняет чанки в SQLite и умеет отвечать на вопросы в трех режимах:
+
+- `without RAG`
+- `baseline RAG`
+- `improved RAG`
+
+`improved RAG` добавляет второй этап после vector search:
+
+`question -> query rewrite -> top-K candidates -> relevance filter/reranker -> filtered context -> LLM`
 
 ## Требования
 
@@ -96,13 +104,21 @@ export OLLAMA_LLM_MODEL=qwen2.5:7b-instruct
 ./gradlew run --args='ask --rag --question "What architecture layers does Now in Android use?"'
 ```
 
-В этом режиме происходит цепочка:
+По умолчанию `ask --rag` использует `IMPROVED` retrieval mode.
 
-`question -> retrieve top chunks -> question + context -> LLM`
+Цепочка для `IMPROVED` режима:
+
+`question -> query rewrite -> retrieve top-K-before -> filter/rerank -> top-K-after -> question + context -> LLM`
+
+Для возврата к baseline retrieval:
+
+```bash
+./gradlew run --args='ask --rag --retrieval-mode BASELINE --question "What architecture layers does Now in Android use?"'
+```
 
 По умолчанию retrieval использует стратегию `PARAGRAPH_AWARE`.
 
-### 4. Сравнение ответа без RAG и с RAG
+### 4. Сравнение `without RAG`, `baseline RAG` и `improved RAG`
 
 ```bash
 ./gradlew run --args='compare --question "How is data synchronization implemented in the project?"'
@@ -111,8 +127,9 @@ export OLLAMA_LLM_MODEL=qwen2.5:7b-instruct
 Команда печатает:
 
 - ответ модели без RAG
-- ответ модели с RAG
-- retrieved chunks для RAG-режима
+- ответ модели с baseline RAG
+- ответ модели с improved RAG
+- retrieved chunks и retrieval diagnostics для RAG-режимов
 
 ### 5. Контрольный прогон по 10 вопросам
 
@@ -126,7 +143,13 @@ export OLLAMA_LLM_MODEL=qwen2.5:7b-instruct
 ./gradlew run --args='evaluate --control-questions CONTROL_QUESTIONS.ru.md'
 ```
 
-Команда читает набор из `CONTROL_QUESTIONS.md`, прогоняет 10 контрольных вопросов по базе `Now in Android` и сохраняет сравнение качества. Рядом также есть русский вариант `CONTROL_QUESTIONS.ru.md`.
+Команда читает набор из `CONTROL_QUESTIONS.md`, прогоняет 10 контрольных вопросов по базе `Now in Android` и сохраняет сравнение качества между:
+
+- `without RAG`
+- `baseline RAG`
+- `improved RAG`
+
+Рядом также есть русский вариант `CONTROL_QUESTIONS.ru.md`.
 
 Артефакты:
 
@@ -138,7 +161,11 @@ export OLLAMA_LLM_MODEL=qwen2.5:7b-instruct
 - expectation
 - expected sources
 - answer without RAG
-- answer with RAG
+- answer with baseline RAG
+- answer with improved RAG
+- rewritten query для improved режима
+- candidates before filter
+- discarded chunks
 - retrieved evidence
 - heuristic coverage summary
 
@@ -151,14 +178,33 @@ export OLLAMA_LLM_MODEL=qwen2.5:7b-instruct
 --llm-model <model>
 --chat-timeout-minutes <n>
 --strategy <FIXED_SIZE|STRUCTURE_AWARE|PARAGRAPH_AWARE>
+--retrieval-mode <BASELINE|IMPROVED>
 --top-k <n>
+--top-k-before <n>
+--top-k-after <n>
+--relevance-threshold <0..1>
+--query-rewrite <on|off>
 --control-questions <path>
 ```
 
-Пример с явной моделью и стратегией:
+Пояснение по retrieval-параметрам:
+
+- `--top-k` - совместимый короткий параметр для итогового числа чанков после retrieval
+- `--top-k-before` - сколько кандидатов взять до фильтрации в improved режиме
+- `--top-k-after` - сколько чанков оставить после фильтрации
+- `--relevance-threshold` - порог отсечения нерелевантных кандидатов в improved режиме
+- `--query-rewrite` - включить или выключить rewrite вопроса перед поиском
+
+Пример с явной моделью, стратегией и improved retrieval:
 
 ```bash
-./gradlew run --args='compare --question "How are screenshot tests described in the documentation?" --llm-model qwen2.5:7b-instruct --strategy PARAGRAPH_AWARE --top-k 4'
+./gradlew run --args='compare --question "How are screenshot tests described in the documentation?" --llm-model qwen2.5:7b-instruct --strategy PARAGRAPH_AWARE --top-k-before 8 --top-k-after 4 --relevance-threshold 0.45 --query-rewrite on'
+```
+
+Пример baseline retrieval без rewrite и фильтра:
+
+```bash
+./gradlew run --args='ask --rag --retrieval-mode BASELINE --question "How are screenshot tests described in the documentation?" --llm-model qwen2.5:7b-instruct --strategy PARAGRAPH_AWARE --top-k 4'
 ```
 
 Пример с увеличенным timeout:
@@ -170,6 +216,5 @@ export OLLAMA_LLM_MODEL=qwen2.5:7b-instruct
 ## Важное замечание
 
 Для режимов `ask --rag`, `compare` и `evaluate` индекс должен уже существовать. Если `artifacts/rag-index.sqlite` еще не создан, сначала выполните `index`.
-
 
 Контрольные вопросы теперь живут в `CONTROL_QUESTIONS.md`, а русский вариант в `CONTROL_QUESTIONS.ru.md`, поэтому их можно править отдельно от Kotlin-кода.

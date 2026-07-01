@@ -1,6 +1,9 @@
 package org.example.rag.agent
 
 import org.example.rag.inference.ChatClient
+import org.example.rag.retrieval.RetrievalConfig
+import org.example.rag.retrieval.RetrievalMode
+import org.example.rag.retrieval.RetrievalResult
 import org.example.rag.retrieval.RagRetriever
 import org.example.rag.retrieval.RetrievedChunk
 
@@ -15,12 +18,15 @@ data class AgentAnswer(
     val answer: String,
     val model: String,
     val retrievedChunks: List<RetrievedChunk> = emptyList(),
+    val retrieval: RetrievalResult? = null,
 )
 
 class RagAgent(
     private val chatClient: ChatClient,
     private val retriever: RagRetriever? = null,
 ) {
+    private val queryRewriter = QueryRewriter(chatClient)
+
     fun answerWithoutRag(question: String): AgentAnswer {
         val completion = chatClient.chat(
             systemPrompt = NO_RAG_SYSTEM_PROMPT,
@@ -35,26 +41,61 @@ class RagAgent(
     }
 
     fun answerWithRag(question: String, topK: Int = 4): AgentAnswer {
+        return answerWithRag(
+            question = question,
+            retrievalConfig = RetrievalConfig(
+                mode = RetrievalMode.BASELINE,
+                topKBefore = topK,
+                topKAfter = topK,
+                enableQueryRewrite = false,
+            ),
+        )
+    }
+
+    fun answerWithRag(question: String, retrievalConfig: RetrievalConfig): AgentAnswer {
         val activeRetriever = requireNotNull(retriever) {
             "RAG mode requires a retriever"
         }
-        val retrievedChunks = activeRetriever.search(question, limit = topK)
+        val rewrittenQuery = if (retrievalConfig.mode == RetrievalMode.IMPROVED && retrievalConfig.enableQueryRewrite) {
+            queryRewriter.rewrite(question)
+        } else {
+            null
+        }
+        val retrieval = activeRetriever.search(
+            question = question,
+            config = retrievalConfig,
+            rewrittenQuery = rewrittenQuery,
+        )
         val completion = chatClient.chat(
             systemPrompt = WITH_RAG_SYSTEM_PROMPT,
-            userPrompt = buildRagPrompt(question, retrievedChunks),
+            userPrompt = buildRagPrompt(
+                question = question,
+                retrievedChunks = retrieval.retrievedChunks,
+                rewrittenQuery = retrieval.rewrittenQuery,
+            ),
         )
         return AgentAnswer(
             mode = AnswerMode.WITH_RAG,
             question = question,
             answer = completion.content,
             model = completion.model,
-            retrievedChunks = retrievedChunks,
+            retrievedChunks = retrieval.retrievedChunks,
+            retrieval = retrieval,
         )
     }
 
-    internal fun buildRagPrompt(question: String, retrievedChunks: List<RetrievedChunk>): String = buildString {
+    internal fun buildRagPrompt(
+        question: String,
+        retrievedChunks: List<RetrievedChunk>,
+        rewrittenQuery: String? = null,
+    ): String = buildString {
         appendLine("Question:")
         appendLine(question.trim())
+        if (!rewrittenQuery.isNullOrBlank()) {
+            appendLine()
+            appendLine("Retrieval rewrite:")
+            appendLine(rewrittenQuery)
+        }
         appendLine()
         appendLine("Retrieved context:")
         appendLine()
@@ -65,6 +106,7 @@ class RagAgent(
                 appendLine("[${index + 1}] file=${chunk.filePath}")
                 appendLine("section=${chunk.section}")
                 appendLine("score=${"%.4f".format(chunk.score)}")
+                appendLine("similarity=${"%.4f".format(chunk.similarityScore)}")
                 appendLine("content:")
                 appendLine(chunk.text.trim())
                 appendLine()

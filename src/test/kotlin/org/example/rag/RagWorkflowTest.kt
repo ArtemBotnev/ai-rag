@@ -12,10 +12,13 @@ import org.example.rag.model.Chunk
 import org.example.rag.model.ChunkingStrategy
 import org.example.rag.model.ContentType
 import org.example.rag.retrieval.RagRetriever
+import org.example.rag.retrieval.RetrievalConfig
+import org.example.rag.retrieval.RetrievalMode
 import org.example.rag.storage.SqliteIndexStore
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class RagWorkflowTest {
@@ -114,7 +117,63 @@ Checks:
     }
 
     @Test
-    fun `quality evaluator prefers with rag when grounded answer covers expectations`() {
+    fun `improved retrieval reranks and filters noisy candidates`() {
+        val sqlitePath = Files.createTempFile("rag-retriever-improved", ".sqlite")
+        SqliteIndexStore(sqlitePath).use { store ->
+            store.replaceStrategy(
+                ChunkingStrategy.PARAGRAPH_AWARE,
+                listOf(
+                    testChunk(
+                        chunkId = "paragraph-aware-00001",
+                        filePath = "docs/ArchitectureLearningJourney.md",
+                        section = "Architecture overview",
+                        text = "The architecture has a data layer, domain layer and UI layer with unidirectional data flow.",
+                        embedding = listOf(1.0, 0.0),
+                    ),
+                    testChunk(
+                        chunkId = "paragraph-aware-00002",
+                        filePath = "AGENT.md",
+                        section = "Now in Android Project",
+                        text = "Now in Android is a native Android app written in Kotlin.",
+                        embedding = listOf(0.7, 0.3),
+                    ),
+                ),
+            )
+        }
+
+        val retriever = RagRetriever(
+            sqlitePath = sqlitePath,
+            strategy = ChunkingStrategy.PARAGRAPH_AWARE,
+            embeddingClient = FakeEmbeddingClient(
+                mapOf(
+                    "What architecture layers does Now in Android use?" to listOf(1.0, 0.0),
+                    "architecture layers data domain ui flow" to listOf(1.0, 0.0),
+                ),
+            ),
+        )
+
+        val result = retriever.search(
+            question = "What architecture layers does Now in Android use?",
+            rewrittenQuery = "architecture layers data domain ui flow",
+            config = RetrievalConfig(
+                mode = RetrievalMode.IMPROVED,
+                topKBefore = 2,
+                topKAfter = 2,
+                relevanceThreshold = 0.55,
+                enableQueryRewrite = true,
+            ),
+        )
+
+        assertEquals("architecture layers data domain ui flow", result.rewrittenQuery)
+        assertEquals(2, result.candidateChunks.size)
+        assertEquals(1, result.retrievedChunks.size)
+        assertEquals("docs/ArchitectureLearningJourney.md", result.retrievedChunks.single().filePath)
+        assertEquals(listOf("AGENT.md"), result.discardedChunks.map { it.filePath })
+        assertTrue(result.retrievedChunks.single().matchedTerms.isNotEmpty())
+    }
+
+    @Test
+    fun `quality evaluator compares baseline and improved rag separately`() {
         val sqlitePath = Files.createTempFile("rag-eval", ".sqlite")
         SqliteIndexStore(sqlitePath).use { store ->
             store.replaceStrategy(
@@ -137,7 +196,10 @@ Checks:
                 sqlitePath = sqlitePath,
                 strategy = ChunkingStrategy.PARAGRAPH_AWARE,
                 embeddingClient = FakeEmbeddingClient(
-                    mapOf("What architecture layers does Now in Android use?" to listOf(1.0, 0.0))
+                    mapOf(
+                        "What architecture layers does Now in Android use?" to listOf(1.0, 0.0),
+                        "architecture layers data domain ui flow" to listOf(1.0, 0.0),
+                    ),
                 ),
             ),
         )
@@ -159,17 +221,34 @@ Checks:
             agent = agent,
             sqlitePath = sqlitePath,
             retrievalStrategy = ChunkingStrategy.PARAGRAPH_AWARE,
-            topK = 1,
+            baselineConfig = RetrievalConfig(
+                mode = RetrievalMode.BASELINE,
+                topKBefore = 1,
+                topKAfter = 1,
+                enableQueryRewrite = false,
+            ),
+            improvedConfig = RetrievalConfig(
+                mode = RetrievalMode.IMPROVED,
+                topKBefore = 2,
+                topKAfter = 1,
+                relevanceThreshold = 0.40,
+                enableQueryRewrite = true,
+            ),
         ).evaluate(listOf(question))
 
-        assertEquals(1, report.summary.withRagWins)
-        assertEquals(0, report.summary.withoutRagWins)
-        assertTrue(report.questions.single().withRag.expectationCoverage > report.questions.single().withoutRag.expectationCoverage)
-        assertEquals(listOf("docs/ArchitectureLearningJourney.md"), report.questions.single().withRag.retrievedSources)
-        assertTrue(report.questions.single().withoutRag.responseTimeMs >= 0)
-        assertTrue(report.questions.single().withRag.responseTimeMs >= 0)
+        val result = report.questions.single()
+        assertTrue(result.baselineRag.expectationCoverage > result.withoutRag.expectationCoverage)
+        assertTrue(result.improvedRag.expectationCoverage > result.withoutRag.expectationCoverage)
+        assertEquals(listOf("docs/ArchitectureLearningJourney.md"), result.baselineRag.retrievedSources)
+        assertEquals(listOf("docs/ArchitectureLearningJourney.md"), result.improvedRag.retrievedSources)
+        val improvedRetrieval = assertNotNull(result.improvedRag.retrieval)
+        assertTrue(improvedRetrieval.candidateEvidence.isNotEmpty())
+        assertTrue(result.withoutRag.responseTimeMs >= 0)
+        assertTrue(result.baselineRag.responseTimeMs >= 0)
+        assertTrue(result.improvedRag.responseTimeMs >= 0)
         assertTrue(report.summary.averageWithoutRagResponseTimeMs >= 0.0)
-        assertTrue(report.summary.averageWithRagResponseTimeMs >= 0.0)
+        assertTrue(report.summary.averageBaselineRagResponseTimeMs >= 0.0)
+        assertTrue(report.summary.averageImprovedRagResponseTimeMs >= 0.0)
     }
 
     private fun testChunk(
@@ -203,7 +282,12 @@ Checks:
 
     private class FakeChatClient : ChatClient {
         override fun chat(systemPrompt: String?, userPrompt: String): ChatCompletion {
-            return if (userPrompt.contains("Retrieved context:")) {
+            return if (systemPrompt?.contains("rewrite software questions", ignoreCase = true) == true) {
+                ChatCompletion(
+                    model = "fake-rewrite-model",
+                    content = "architecture layers data domain ui flow",
+                )
+            } else if (userPrompt.contains("Retrieved context:")) {
                 ChatCompletion(
                     model = "fake-rag-model",
                     content = "Now in Android uses a data layer, domain layer and UI layer with reactive unidirectional data flow.",
