@@ -2,6 +2,9 @@ package org.example.rag.eval
 
 import kotlinx.serialization.Serializable
 import org.example.rag.agent.AgentAnswer
+import org.example.rag.agent.AnswerConversation
+import org.example.rag.agent.AnswerStatus
+import org.example.rag.agent.GroundedConversationRunner
 import org.example.rag.agent.RagAgent
 import org.example.rag.model.ChunkingStrategy
 import org.example.rag.retrieval.RetrievalConfig
@@ -12,6 +15,7 @@ import java.time.Instant
 @Serializable
 data class RetrievedEvidence(
     val chunkId: String,
+    val source: String,
     val filePath: String,
     val section: String,
     val score: Double,
@@ -34,14 +38,50 @@ data class RetrievalDiagnostics(
 )
 
 @Serializable
+data class SourceAttribution(
+    val source: String,
+    val filePath: String,
+    val section: String,
+    val chunkId: String,
+)
+
+@Serializable
+data class QuoteAttribution(
+    val source: String,
+    val filePath: String,
+    val section: String,
+    val chunkId: String,
+    val text: String,
+)
+
+@Serializable
+data class ClarificationRecord(
+    val prompt: String,
+    val userResponse: String,
+    val effectiveQuestion: String,
+)
+
+@Serializable
 data class EvaluatedAnswer(
     val model: String,
+    val status: String,
     val answer: String,
     val responseTimeMs: Long,
+    val clarificationCount: Int,
+    val clarifications: List<ClarificationRecord> = emptyList(),
+    val hasSources: Boolean,
+    val hasQuotes: Boolean,
+    val answerMatchesQuotes: Boolean,
+    val quotesAreExtractive: Boolean,
     val expectationCoverage: Double,
+    val quoteCoverage: Double,
+    val groundedCoverage: Double,
     val matchedChecks: Int,
+    val quoteMatchedChecks: Int,
+    val groundedMatchedChecks: Int,
     val totalChecks: Int,
-    val retrievedSources: List<String> = emptyList(),
+    val sources: List<SourceAttribution> = emptyList(),
+    val quotes: List<QuoteAttribution> = emptyList(),
     val retrievedEvidence: List<RetrievedEvidence> = emptyList(),
     val sourceCoverage: Double? = null,
     val retrieval: RetrievalDiagnostics? = null,
@@ -53,27 +93,25 @@ data class ControlQuestionResult(
     val question: String,
     val expectation: String,
     val expectedSources: List<String>,
-    val withoutRag: EvaluatedAnswer,
-    val baselineRag: EvaluatedAnswer,
     val improvedRag: EvaluatedAnswer,
-    val verdict: String,
 )
 
 @Serializable
 data class EvaluationSummary(
     val questionCount: Int,
-    val averageWithoutRagCoverage: Double,
-    val averageBaselineRagCoverage: Double,
-    val averageImprovedRagCoverage: Double,
-    val averageBaselineRagSourceCoverage: Double,
-    val averageImprovedRagSourceCoverage: Double,
-    val averageWithoutRagResponseTimeMs: Double,
-    val averageBaselineRagResponseTimeMs: Double,
-    val averageImprovedRagResponseTimeMs: Double,
-    val baselineRagWins: Int,
-    val improvedRagWins: Int,
-    val withoutRagWins: Int,
-    val ties: Int,
+    val answeredCount: Int,
+    val unresolvedCount: Int,
+    val questionsNeedingClarification: Int,
+    val totalClarificationTurns: Int,
+    val answersWithSources: Int,
+    val answersWithQuotes: Int,
+    val answersMatchingQuotes: Int,
+    val extractiveQuotesCount: Int,
+    val averageExpectationCoverage: Double,
+    val averageQuoteCoverage: Double,
+    val averageGroundedCoverage: Double,
+    val averageSourceCoverage: Double,
+    val averageResponseTimeMs: Double,
 )
 
 @Serializable
@@ -81,7 +119,6 @@ data class RagEvaluationReport(
     val createdAt: String,
     val sqlitePath: String,
     val retrievalStrategy: String,
-    val baselineTopK: Int,
     val improvedTopKBefore: Int,
     val improvedTopKAfter: Int,
     val improvedRelevanceThreshold: Double,
@@ -94,48 +131,41 @@ class RagQualityEvaluator(
     private val agent: RagAgent,
     private val sqlitePath: Path,
     private val retrievalStrategy: ChunkingStrategy,
-    private val baselineConfig: RetrievalConfig,
     private val improvedConfig: RetrievalConfig,
 ) {
-    fun evaluate(questions: List<ControlQuestion> = ControlQuestions.load()): RagEvaluationReport {
-        val results = questions.map { question ->
+    fun evaluate(
+        questions: List<ControlQuestion> = ControlQuestions.load(),
+        clarificationProvider: (ControlQuestion, AgentAnswer, Int) -> String? = { _, _, _ -> null },
+        conversationObserver: (ControlQuestion, AnswerConversation) -> Unit = { _, _ -> },
+    ): RagEvaluationReport {
+        val results = questions.mapIndexed { index, question ->
+            if (index > 0) {
+                println()
+            }
             println("Evaluating ${question.id}: ${question.question}")
-            val withoutRagTimed = measureAnswer { agent.answerWithoutRag(question.question) }
-            val baselineRagTimed = measureAnswer {
-                agent.answerWithRag(question.question, retrievalConfig = baselineConfig)
+            val conversation = GroundedConversationRunner { prompt ->
+                agent.answerWithRag(prompt, retrievalConfig = improvedConfig)
+            }.run(question.question) { answer, attempt ->
+                clarificationProvider(question, answer, attempt)
             }
-            val improvedRagTimed = measureAnswer {
-                agent.answerWithRag(question.question, retrievalConfig = improvedConfig)
-            }
+            conversationObserver(question, conversation)
 
-            val withoutRag = evaluateAnswer(question, withoutRagTimed.answer, withoutRagTimed.responseTimeMs)
-            val baselineRag = evaluateAnswer(question, baselineRagTimed.answer, baselineRagTimed.responseTimeMs)
-            val improvedRag = evaluateAnswer(question, improvedRagTimed.answer, improvedRagTimed.responseTimeMs)
-
+            val improvedRag = evaluateAnswer(question, conversation)
             val result = ControlQuestionResult(
                 id = question.id,
                 question = question.question,
                 expectation = question.expectation,
                 expectedSources = question.expectedSources,
-                withoutRag = withoutRag,
-                baselineRag = baselineRag,
                 improvedRag = improvedRag,
-                verdict = compare(withoutRag, baselineRag, improvedRag),
             )
             printIntermediateResult(result)
             result
         }
 
-        val baselineRagWins = results.count { it.verdict == "BASELINE_RAG" }
-        val improvedRagWins = results.count { it.verdict == "IMPROVED_RAG" }
-        val withoutRagWins = results.count { it.verdict == "WITHOUT_RAG" }
-        val ties = results.count { it.verdict == "TIE" }
-
         return RagEvaluationReport(
             createdAt = Instant.now().toString(),
             sqlitePath = sqlitePath.toAbsolutePath().toString(),
             retrievalStrategy = retrievalStrategy.name,
-            baselineTopK = baselineConfig.topKAfter,
             improvedTopKBefore = improvedConfig.topKBefore,
             improvedTopKAfter = improvedConfig.topKAfter,
             improvedRelevanceThreshold = improvedConfig.relevanceThreshold,
@@ -143,48 +173,89 @@ class RagQualityEvaluator(
             questions = results,
             summary = EvaluationSummary(
                 questionCount = results.size,
-                averageWithoutRagCoverage = results.map { it.withoutRag.expectationCoverage }.averageOrZero(),
-                averageBaselineRagCoverage = results.map { it.baselineRag.expectationCoverage }.averageOrZero(),
-                averageImprovedRagCoverage = results.map { it.improvedRag.expectationCoverage }.averageOrZero(),
-                averageBaselineRagSourceCoverage = results.map { it.baselineRag.sourceCoverage ?: 0.0 }.averageOrZero(),
-                averageImprovedRagSourceCoverage = results.map { it.improvedRag.sourceCoverage ?: 0.0 }.averageOrZero(),
-                averageWithoutRagResponseTimeMs = results.map { it.withoutRag.responseTimeMs.toDouble() }.averageOrZero(),
-                averageBaselineRagResponseTimeMs = results.map { it.baselineRag.responseTimeMs.toDouble() }.averageOrZero(),
-                averageImprovedRagResponseTimeMs = results.map { it.improvedRag.responseTimeMs.toDouble() }.averageOrZero(),
-                baselineRagWins = baselineRagWins,
-                improvedRagWins = improvedRagWins,
-                withoutRagWins = withoutRagWins,
-                ties = ties,
+                answeredCount = results.count { it.improvedRag.status == AnswerStatus.ANSWERED.name },
+                unresolvedCount = results.count { it.improvedRag.status == AnswerStatus.NEEDS_CLARIFICATION.name },
+                questionsNeedingClarification = results.count { it.improvedRag.clarificationCount > 0 },
+                totalClarificationTurns = results.sumOf { it.improvedRag.clarificationCount },
+                answersWithSources = results.count { it.improvedRag.hasSources },
+                answersWithQuotes = results.count { it.improvedRag.hasQuotes },
+                answersMatchingQuotes = results.count { it.improvedRag.answerMatchesQuotes },
+                extractiveQuotesCount = results.count { it.improvedRag.quotesAreExtractive },
+                averageExpectationCoverage = results.map { it.improvedRag.expectationCoverage }.averageOrZero(),
+                averageQuoteCoverage = results.map { it.improvedRag.quoteCoverage }.averageOrZero(),
+                averageGroundedCoverage = results.map { it.improvedRag.groundedCoverage }.averageOrZero(),
+                averageSourceCoverage = results.map { it.improvedRag.sourceCoverage ?: 0.0 }.averageOrZero(),
+                averageResponseTimeMs = results.map { it.improvedRag.responseTimeMs.toDouble() }.averageOrZero(),
             ),
         )
     }
 
-    private fun evaluateAnswer(question: ControlQuestion, answer: AgentAnswer, responseTimeMs: Long): EvaluatedAnswer {
-        val normalizedAnswer = answer.answer.lowercase()
-        val matchedChecks = question.expectationChecks.count { alternatives ->
-            alternatives.any { keyword -> normalizedAnswer.contains(keyword.lowercase()) }
-        }
-        val retrievedSources = answer.retrievedChunks.map { it.filePath }.distinct()
+    private fun evaluateAnswer(question: ControlQuestion, conversation: AnswerConversation): EvaluatedAnswer {
+        val answer = conversation.finalAnswer
+        val matchedAnswerChecks = matchedCheckIndexes(question, answer.answer)
+        val matchedQuoteChecks = matchedCheckIndexes(
+            question = question,
+            text = answer.quotes.joinToString("\n") { it.text },
+        )
+        val groundedChecks = matchedAnswerChecks intersect matchedQuoteChecks
         val expectedSourceSet = question.expectedSources.toSet()
-        val matchedSources = retrievedSources.count { it in expectedSourceSet }
+        val matchedSources = answer.sources
+            .map { it.filePath }
+            .distinct()
+            .count { it in expectedSourceSet }
         val sourceCoverage = if (question.expectedSources.isEmpty()) {
             null
         } else {
             matchedSources.toDouble() / question.expectedSources.size
         }
+        val quotesAreExtractive = quotesAreExtractive(answer)
+        val answerMatchesQuotes = if (answer.status == AnswerStatus.NEEDS_CLARIFICATION) {
+            true
+        } else {
+            matchedAnswerChecks.all { it in matchedQuoteChecks }
+        }
 
         return EvaluatedAnswer(
             model = answer.model,
+            status = answer.status.name,
             answer = answer.answer,
-            responseTimeMs = responseTimeMs,
-            expectationCoverage = if (question.expectationChecks.isEmpty()) {
-                1.0
-            } else {
-                matchedChecks.toDouble() / question.expectationChecks.size
+            responseTimeMs = conversation.responseTimeMs,
+            clarificationCount = conversation.clarificationTurns.size,
+            clarifications = conversation.clarificationTurns.map { turn ->
+                ClarificationRecord(
+                    prompt = turn.prompt,
+                    userResponse = turn.userResponse,
+                    effectiveQuestion = turn.effectiveQuestion,
+                )
             },
-            matchedChecks = matchedChecks,
+            hasSources = answer.sources.isNotEmpty(),
+            hasQuotes = answer.quotes.isNotEmpty(),
+            answerMatchesQuotes = answerMatchesQuotes,
+            quotesAreExtractive = quotesAreExtractive,
+            expectationCoverage = coverage(matchedAnswerChecks.size, question.expectationChecks.size),
+            quoteCoverage = coverage(matchedQuoteChecks.size, question.expectationChecks.size),
+            groundedCoverage = coverage(groundedChecks.size, question.expectationChecks.size),
+            matchedChecks = matchedAnswerChecks.size,
+            quoteMatchedChecks = matchedQuoteChecks.size,
+            groundedMatchedChecks = groundedChecks.size,
             totalChecks = question.expectationChecks.size,
-            retrievedSources = retrievedSources,
+            sources = answer.sources.map { source ->
+                SourceAttribution(
+                    source = source.source,
+                    filePath = source.filePath,
+                    section = source.section,
+                    chunkId = source.chunkId,
+                )
+            },
+            quotes = answer.quotes.map { quote ->
+                QuoteAttribution(
+                    source = quote.source,
+                    filePath = quote.filePath,
+                    section = quote.section,
+                    chunkId = quote.chunkId,
+                    text = quote.text,
+                )
+            },
             retrievedEvidence = answer.retrievedChunks.map { it.toEvidence() },
             sourceCoverage = sourceCoverage,
             retrieval = answer.retrieval?.let { retrieval ->
@@ -202,67 +273,41 @@ class RagQualityEvaluator(
         )
     }
 
-    private fun compare(
-        withoutRag: EvaluatedAnswer,
-        baselineRag: EvaluatedAnswer,
-        improvedRag: EvaluatedAnswer,
-    ): String {
-        val contenders = listOf(
-            "WITHOUT_RAG" to withoutRag,
-            "BASELINE_RAG" to baselineRag,
-            "IMPROVED_RAG" to improvedRag,
-        )
-        val winner = contenders.maxWithOrNull(
-            compareBy<Pair<String, EvaluatedAnswer>>(
-                { it.second.expectationCoverage },
-                { it.second.sourceCoverage ?: 0.0 },
-                { it.second.retrievedEvidence.size },
-            )
-        ) ?: return "TIE"
-
-        val winnerScore = scoreTuple(winner.second)
-        val winnerCount = contenders.count { scoreTuple(it.second) == winnerScore }
-        return if (winnerCount == 1) winner.first else "TIE"
+    private fun matchedCheckIndexes(question: ControlQuestion, text: String): Set<Int> {
+        val normalizedText = text.lowercase()
+        return question.expectationChecks.mapIndexedNotNull { index, alternatives ->
+            if (alternatives.any { keyword -> normalizedText.contains(keyword.lowercase()) }) index else null
+        }.toSet()
     }
 
-    private fun scoreTuple(answer: EvaluatedAnswer): Triple<Double, Double, Int> =
-        Triple(
-            answer.expectationCoverage,
-            answer.sourceCoverage ?: 0.0,
-            answer.retrievedEvidence.size,
-        )
-
-    private fun measureAnswer(block: () -> AgentAnswer): TimedAnswer {
-        val startedAt = System.nanoTime()
-        val answer = block()
-        val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
-        return TimedAnswer(answer = answer, responseTimeMs = elapsedMs)
+    private fun quotesAreExtractive(answer: AgentAnswer): Boolean {
+        if (answer.quotes.isEmpty()) return false
+        val chunksById = answer.retrievedChunks.associateBy { it.chunkId }
+        return answer.quotes.all { quote ->
+            chunksById[quote.chunkId]?.text?.contains(quote.text) == true
+        }
     }
+
+    private fun coverage(matchedChecks: Int, totalChecks: Int): Double =
+        if (totalChecks == 0) 1.0 else matchedChecks.toDouble() / totalChecks
 
     private fun printIntermediateResult(result: ControlQuestionResult) {
         println(
-            "  without RAG: ${result.withoutRag.responseTimeMs.formatDuration()}, " +
-                "coverage=${"%.2f".format(result.withoutRag.expectationCoverage)} " +
-                "(${result.withoutRag.matchedChecks}/${result.withoutRag.totalChecks})"
-        )
-        println(
-            "  baseline RAG: ${result.baselineRag.responseTimeMs.formatDuration()}, " +
-                "coverage=${"%.2f".format(result.baselineRag.expectationCoverage)} " +
-                "(${result.baselineRag.matchedChecks}/${result.baselineRag.totalChecks}), " +
-                "sourceCoverage=${"%.2f".format(result.baselineRag.sourceCoverage ?: 0.0)}"
-        )
-        println(
             "  improved RAG: ${result.improvedRag.responseTimeMs.formatDuration()}, " +
-                "coverage=${"%.2f".format(result.improvedRag.expectationCoverage)} " +
-                "(${result.improvedRag.matchedChecks}/${result.improvedRag.totalChecks}), " +
-                "sourceCoverage=${"%.2f".format(result.improvedRag.sourceCoverage ?: 0.0)}"
+                "status=${result.improvedRag.status}, " +
+                "clarifications=${result.improvedRag.clarificationCount}, " +
+                "answerCoverage=${"%.2f".format(result.improvedRag.expectationCoverage)}, " +
+                "quoteCoverage=${"%.2f".format(result.improvedRag.quoteCoverage)}, " +
+                "groundedCoverage=${"%.2f".format(result.improvedRag.groundedCoverage)}, " +
+                "sources=${result.improvedRag.hasSources}, " +
+                "quotes=${result.improvedRag.hasQuotes}"
         )
-        println("  verdict: ${result.verdict}")
     }
 
     private fun RetrievedChunk.toEvidence(): RetrievedEvidence =
         RetrievedEvidence(
             chunkId = chunkId,
+            source = source,
             filePath = filePath,
             section = section,
             score = score,
@@ -281,9 +326,4 @@ class RagQualityEvaluator(
         val millis = safe % 1_000
         return "${minutes}m ${seconds.toString().padStart(2, '0')}s ${millis.toString().padStart(3, '0')}ms"
     }
-
-    private data class TimedAnswer(
-        val answer: AgentAnswer,
-        val responseTimeMs: Long,
-    )
 }

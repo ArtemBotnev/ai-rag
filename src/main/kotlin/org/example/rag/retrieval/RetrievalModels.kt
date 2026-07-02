@@ -15,6 +15,7 @@ data class RetrievalConfig(
 
 data class RetrievedChunk(
     val chunkId: String,
+    val source: String,
     val filePath: String,
     val section: String,
     val title: String,

@@ -10,6 +10,14 @@
 
 `question -> query rewrite -> top-K candidates -> relevance filter/reranker -> filtered context -> LLM`
 
+Для `improved RAG` ответы теперь возвращаются в grounded-формате:
+
+- `answer`
+- `sources` (`source`, `filePath`, `section`, `chunkId`)
+- `quotes` (дословные фрагменты из найденных чанков)
+
+Если после improved retrieval не осталось релевантных чанков выше порога, агент отвечает `Не знаю` и останавливается, чтобы запросить уточнение в консоли.
+
 ## Требования
 
 - JDK 21
@@ -129,7 +137,10 @@ export OLLAMA_LLM_MODEL=qwen2.5:7b-instruct
 - ответ модели без RAG
 - ответ модели с baseline RAG
 - ответ модели с improved RAG
+- `sources` и `quotes` для improved RAG
 - retrieved chunks и retrieval diagnostics для RAG-режимов
+
+Если improved режиму не хватает контекста, процесс остановится и попросит уточнение в консоли.
 
 ### 5. Контрольный прогон по 10 вопросам
 
@@ -143,11 +154,7 @@ export OLLAMA_LLM_MODEL=qwen2.5:7b-instruct
 ./gradlew run --args='evaluate --control-questions CONTROL_QUESTIONS.ru.md'
 ```
 
-Команда читает набор из `CONTROL_QUESTIONS.md`, прогоняет 10 контрольных вопросов по базе `Now in Android` и сохраняет сравнение качества между:
-
-- `without RAG`
-- `baseline RAG`
-- `improved RAG`
+Команда читает набор из `CONTROL_QUESTIONS.md`, прогоняет 10 контрольных вопросов только через `improved RAG` и сохраняет grounded-отчет.
 
 Рядом также есть русский вариант `CONTROL_QUESTIONS.ru.md`.
 
@@ -156,18 +163,22 @@ export OLLAMA_LLM_MODEL=qwen2.5:7b-instruct
 - `artifacts/rag-quality-comparison.json`
 - `artifacts/rag-quality-comparison.md`
 
+Во время `evaluate` процесс тоже останавливается, если агенту нужно уточнение. После ввода уточнения evaluation продолжает идти дальше.
+
 В отчете для каждого вопроса есть:
 
-- expectation
-- expected sources
-- answer without RAG
-- answer with baseline RAG
-- answer with improved RAG
+- финальный ответ `improved RAG`
+- `sources`
+- `quotes`
+- история уточнений, если они были
 - rewritten query для improved режима
 - candidates before filter
 - discarded chunks
 - retrieved evidence
-- heuristic coverage summary
+- проверки:
+  - есть ли источники
+  - есть ли цитаты
+  - покрывают ли цитаты смысл ответа
 
 ## Общие параметры для `ask`, `compare`, `evaluate`
 

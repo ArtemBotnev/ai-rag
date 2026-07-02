@@ -246,6 +246,7 @@ class RagRetriever(
         sourceQueries: List<String> = listOf("original"),
     ): RetrievedChunk = RetrievedChunk(
         chunkId = chunk.chunkId,
+        source = chunk.source,
         filePath = chunk.filePath,
         section = chunk.section,
         title = chunk.title,
@@ -263,6 +264,7 @@ class RagRetriever(
         matchedTerms: List<String> = emptyList(),
     ): RetrievedChunk = RetrievedChunk(
         chunkId = chunk.chunkId,
+        source = chunk.source,
         filePath = chunk.filePath,
         section = chunk.section,
         title = chunk.title,

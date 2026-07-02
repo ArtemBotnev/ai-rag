@@ -17,12 +17,11 @@ class RagEvaluationReporter(
     }
 
     private fun toMarkdown(report: RagEvaluationReport): String = buildString {
-        appendLine("# RAG Quality Comparison")
+        appendLine("# Improved RAG Grounding Report")
         appendLine()
         appendLine("- Created at: `${report.createdAt}`")
         appendLine("- SQLite index: `${report.sqlitePath}`")
         appendLine("- Retrieval strategy: `${report.retrievalStrategy}`")
-        appendLine("- Baseline top-K: `${report.baselineTopK}`")
         appendLine("- Improved top-K before filter: `${report.improvedTopKBefore}`")
         appendLine("- Improved top-K after filter: `${report.improvedTopKAfter}`")
         appendLine("- Improved relevance threshold: `${"%.2f".format(report.improvedRelevanceThreshold)}`")
@@ -33,18 +32,19 @@ class RagEvaluationReporter(
         appendLine("| Metric | Value |")
         appendLine("| --- | ---: |")
         appendLine("| Questions | ${report.summary.questionCount} |")
-        appendLine("| Avg without RAG coverage | ${"%.2f".format(report.summary.averageWithoutRagCoverage)} |")
-        appendLine("| Avg baseline RAG coverage | ${"%.2f".format(report.summary.averageBaselineRagCoverage)} |")
-        appendLine("| Avg improved RAG coverage | ${"%.2f".format(report.summary.averageImprovedRagCoverage)} |")
-        appendLine("| Avg baseline RAG source coverage | ${"%.2f".format(report.summary.averageBaselineRagSourceCoverage)} |")
-        appendLine("| Avg improved RAG source coverage | ${"%.2f".format(report.summary.averageImprovedRagSourceCoverage)} |")
-        appendLine("| Avg without RAG time | ${report.summary.averageWithoutRagResponseTimeMs.formatDuration()} |")
-        appendLine("| Avg baseline RAG time | ${report.summary.averageBaselineRagResponseTimeMs.formatDuration()} |")
-        appendLine("| Avg improved RAG time | ${report.summary.averageImprovedRagResponseTimeMs.formatDuration()} |")
-        appendLine("| Baseline RAG wins | ${report.summary.baselineRagWins} |")
-        appendLine("| Improved RAG wins | ${report.summary.improvedRagWins} |")
-        appendLine("| Without RAG wins | ${report.summary.withoutRagWins} |")
-        appendLine("| Ties | ${report.summary.ties} |")
+        appendLine("| Answered | ${report.summary.answeredCount} |")
+        appendLine("| Unresolved | ${report.summary.unresolvedCount} |")
+        appendLine("| Questions needing clarification | ${report.summary.questionsNeedingClarification} |")
+        appendLine("| Total clarification turns | ${report.summary.totalClarificationTurns} |")
+        appendLine("| Answers with sources | ${report.summary.answersWithSources} |")
+        appendLine("| Answers with quotes | ${report.summary.answersWithQuotes} |")
+        appendLine("| Answers supported by quotes | ${report.summary.answersMatchingQuotes} |")
+        appendLine("| Extractive quotes | ${report.summary.extractiveQuotesCount} |")
+        appendLine("| Avg answer coverage | ${"%.2f".format(report.summary.averageExpectationCoverage)} |")
+        appendLine("| Avg quote coverage | ${"%.2f".format(report.summary.averageQuoteCoverage)} |")
+        appendLine("| Avg grounded coverage | ${"%.2f".format(report.summary.averageGroundedCoverage)} |")
+        appendLine("| Avg source coverage | ${"%.2f".format(report.summary.averageSourceCoverage)} |")
+        appendLine("| Avg response time | ${report.summary.averageResponseTimeMs.formatDuration()} |")
         appendLine()
         appendLine("## Questions")
         appendLine()
@@ -53,29 +53,57 @@ class RagEvaluationReporter(
             appendLine()
             appendLine("- Expectation: ${question.expectation}")
             appendLine("- Expected sources: ${question.expectedSources.joinToString()}")
-            appendLine("- Verdict: `${question.verdict}`")
-            appendLine("- Without RAG time: ${question.withoutRag.responseTimeMs.formatDuration()}")
-            appendLine("- Without RAG coverage: ${"%.2f".format(question.withoutRag.expectationCoverage)} (${question.withoutRag.matchedChecks}/${question.withoutRag.totalChecks})")
-            appendLine("- Baseline RAG time: ${question.baselineRag.responseTimeMs.formatDuration()}")
-            appendLine("- Baseline RAG coverage: ${"%.2f".format(question.baselineRag.expectationCoverage)} (${question.baselineRag.matchedChecks}/${question.baselineRag.totalChecks})")
-            appendLine("- Baseline RAG source coverage: ${"%.2f".format(question.baselineRag.sourceCoverage ?: 0.0)}")
-            appendLine("- Improved RAG time: ${question.improvedRag.responseTimeMs.formatDuration()}")
-            appendLine("- Improved RAG coverage: ${"%.2f".format(question.improvedRag.expectationCoverage)} (${question.improvedRag.matchedChecks}/${question.improvedRag.totalChecks})")
-            appendLine("- Improved RAG source coverage: ${"%.2f".format(question.improvedRag.sourceCoverage ?: 0.0)}")
+            appendLine("- Status: `${question.improvedRag.status}`")
+            appendLine("- Clarification turns: `${question.improvedRag.clarificationCount}`")
+            appendLine("- Response time: ${question.improvedRag.responseTimeMs.formatDuration()}")
+            appendLine("- Has sources: `${question.improvedRag.hasSources}`")
+            appendLine("- Has quotes: `${question.improvedRag.hasQuotes}`")
+            appendLine("- Answer supported by quotes: `${question.improvedRag.answerMatchesQuotes}`")
+            appendLine("- Quotes are extractive: `${question.improvedRag.quotesAreExtractive}`")
+            appendLine("- Answer coverage: ${"%.2f".format(question.improvedRag.expectationCoverage)} (${question.improvedRag.matchedChecks}/${question.improvedRag.totalChecks})")
+            appendLine("- Quote coverage: ${"%.2f".format(question.improvedRag.quoteCoverage)} (${question.improvedRag.quoteMatchedChecks}/${question.improvedRag.totalChecks})")
+            appendLine("- Grounded coverage: ${"%.2f".format(question.improvedRag.groundedCoverage)} (${question.improvedRag.groundedMatchedChecks}/${question.improvedRag.totalChecks})")
+            appendLine("- Source coverage: ${"%.2f".format(question.improvedRag.sourceCoverage ?: 0.0)}")
             appendLine()
-            appendLine("**Answer without RAG**")
-            appendLine()
-            appendLine(question.withoutRag.answer.trim())
-            appendLine()
-            appendLine("**Answer with baseline RAG**")
-            appendLine()
-            appendLine(question.baselineRag.answer.trim())
-            appendLine()
-            appendLine("**Answer with improved RAG**")
+            appendLine("**Answer**")
             appendLine()
             appendLine(question.improvedRag.answer.trim())
             appendLine()
-            appendRetrievalSection("Baseline retrieval", question.baselineRag.retrieval)
+
+            if (question.improvedRag.clarifications.isNotEmpty()) {
+                appendLine("**Clarifications**")
+                appendLine()
+                question.improvedRag.clarifications.forEachIndexed { index, clarification ->
+                    appendLine("${index + 1}. Prompt: ${clarification.prompt}")
+                    appendLine("   Response: ${clarification.userResponse}")
+                    appendLine("   Effective question: `${clarification.effectiveQuestion}`")
+                }
+                appendLine()
+            }
+
+            if (question.improvedRag.sources.isNotEmpty()) {
+                appendLine("**Sources**")
+                appendLine()
+                question.improvedRag.sources.forEach { source ->
+                    appendLine(
+                        "- `${source.source}` / `${source.filePath}` / `${source.section}` / `${source.chunkId}`"
+                    )
+                }
+                appendLine()
+            }
+
+            if (question.improvedRag.quotes.isNotEmpty()) {
+                appendLine("**Quotes**")
+                appendLine()
+                question.improvedRag.quotes.forEach { quote ->
+                    appendLine(
+                        "- `${quote.source}` / `${quote.filePath}` / `${quote.section}` / `${quote.chunkId}`"
+                    )
+                    appendLine("  > ${quote.text.trim()}")
+                }
+                appendLine()
+            }
+
             appendRetrievalSection("Improved retrieval", question.improvedRag.retrieval)
         }
     }
@@ -126,7 +154,7 @@ class RagEvaluationReporter(
         } else {
             "sourceQueries=${evidence.sourceQueries.joinToString("/")}"
         }
-        return "- `${evidence.filePath}` / `${evidence.section}` / " +
+        return "- `${evidence.source}` / `${evidence.filePath}` / `${evidence.section}` / `${evidence.chunkId}` / " +
             "score=${"%.4f".format(evidence.score)} / similarity=${"%.4f".format(evidence.similarityScore)} / " +
             "$matchedTerms / $sourceQueries" +
             "\n  - ${evidence.preview}"

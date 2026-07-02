@@ -2,6 +2,8 @@ package org.example
 
 import org.example.rag.agent.AnswerMode
 import org.example.rag.agent.AgentAnswer
+import org.example.rag.agent.AnswerStatus
+import org.example.rag.agent.GroundedConversationRunner
 import org.example.rag.agent.RagAgent
 import org.example.rag.eval.ControlQuestions
 import org.example.rag.eval.RagEvaluationReporter
@@ -13,6 +15,7 @@ import org.example.rag.model.ChunkingStrategy
 import org.example.rag.retrieval.RagRetriever
 import org.example.rag.retrieval.RetrievalConfig
 import org.example.rag.retrieval.RetrievalMode
+import java.io.BufferedReader
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
 
@@ -99,19 +102,33 @@ private fun runIndex(command: Command.Index) {
 
 private fun runAsk(command: Command.Ask) {
     val agent = buildAgent(command.runtime, requireRetriever = command.useRag)
-    val answer = if (command.useRag) {
-        agent.answerWithRag(command.question, retrievalConfig = command.runtime.activeRetrievalConfig())
+    if (command.useRag) {
+        val input = System.`in`.bufferedReader()
+        val promptsShown = mutableListOf<Unit>()
+        val conversation = GroundedConversationRunner { prompt ->
+            agent.answerWithRag(prompt, retrievalConfig = command.runtime.activeRetrievalConfig())
+        }.run(command.question) { answer, attempt ->
+            promptsShown += Unit
+            printAnswer(answer)
+            requestClarification(
+                input = input,
+                prompt = answer.clarificationPrompt,
+                label = "Clarification",
+                attempt = attempt,
+            )
+        }
+        if (conversation.finalAnswer.status == AnswerStatus.ANSWERED || promptsShown.isEmpty()) {
+            printAnswer(conversation.finalAnswer)
+        }
     } else {
-        agent.answerWithoutRag(command.question)
+        printAnswer(agent.answerWithoutRag(command.question))
     }
-    printAnswer(answer)
 }
 
 private fun runCompare(command: Command.Compare) {
     val agent = buildAgent(command.runtime, requireRetriever = true)
     val withoutRag = agent.answerWithoutRag(command.question)
     val baselineRag = agent.answerWithRag(command.question, retrievalConfig = command.runtime.baselineRetrievalConfig())
-    val improvedRag = agent.answerWithRag(command.question, retrievalConfig = command.runtime.improvedRetrievalConfig())
 
     println("=== WITHOUT RAG ===")
     printAnswer(withoutRag)
@@ -120,20 +137,54 @@ private fun runCompare(command: Command.Compare) {
     printAnswer(baselineRag)
     println()
     println("=== RAG IMPROVED ===")
-    printAnswer(improvedRag)
+    val input = System.`in`.bufferedReader()
+    val promptsShown = mutableListOf<Unit>()
+    val conversation = GroundedConversationRunner { prompt ->
+        agent.answerWithRag(prompt, retrievalConfig = command.runtime.improvedRetrievalConfig())
+    }.run(command.question) { answer, attempt ->
+        promptsShown += Unit
+        printAnswer(answer)
+        requestClarification(
+            input = input,
+            prompt = answer.clarificationPrompt,
+            label = "Clarification",
+            attempt = attempt,
+        )
+    }
+    if (conversation.finalAnswer.status == AnswerStatus.ANSWERED || promptsShown.isEmpty()) {
+        printAnswer(conversation.finalAnswer)
+    }
 }
 
 private fun runEvaluate(command: Command.Evaluate) {
     command.outputDir.createDirectories()
     val agent = buildAgent(command.runtime, requireRetriever = true)
     val questions = ControlQuestions.load(command.questionsPath)
+    val input = System.`in`.bufferedReader()
     val report = RagQualityEvaluator(
         agent = agent,
         sqlitePath = command.runtime.sqlitePath,
         retrievalStrategy = command.runtime.retrievalStrategy,
-        baselineConfig = command.runtime.baselineRetrievalConfig(),
         improvedConfig = command.runtime.improvedRetrievalConfig(),
-    ).evaluate(questions)
+    ).evaluate(
+        questions = questions,
+        clarificationProvider = { question, answer, attempt ->
+            println("Question ${question.id} needs clarification.")
+            printAnswer(answer)
+            requestClarification(
+                input = input,
+                prompt = answer.clarificationPrompt,
+                label = "${question.id} clarification",
+                attempt = attempt,
+            )
+        },
+        conversationObserver = { question, conversation ->
+            if (conversation.finalAnswer.status == AnswerStatus.ANSWERED) {
+                println("Final answer for ${question.id}:")
+                printAnswer(conversation.finalAnswer)
+            }
+        },
+    )
 
     val jsonPath = command.outputDir.resolve("rag-quality-comparison.json")
     val markdownPath = command.outputDir.resolve("rag-quality-comparison.md")
@@ -141,10 +192,11 @@ private fun runEvaluate(command: Command.Evaluate) {
 
     println("Evaluation report (md): ${markdownPath.toAbsolutePath()}")
     println("Evaluation report (json): ${jsonPath.toAbsolutePath()}")
-    println("Baseline RAG wins: ${report.summary.baselineRagWins}")
-    println("Improved RAG wins: ${report.summary.improvedRagWins}")
-    println("Without RAG wins: ${report.summary.withoutRagWins}")
-    println("Ties: ${report.summary.ties}")
+    println("Answered: ${report.summary.answeredCount}/${report.summary.questionCount}")
+    println("Needed clarification: ${report.summary.questionsNeedingClarification}")
+    println("Answers with sources: ${report.summary.answersWithSources}")
+    println("Answers with quotes: ${report.summary.answersWithQuotes}")
+    println("Answers supported by quotes: ${report.summary.answersMatchingQuotes}")
 }
 
 private fun buildAgent(runtime: RagRuntime, requireRetriever: Boolean): RagAgent {
@@ -167,6 +219,7 @@ private fun buildAgent(runtime: RagRuntime, requireRetriever: Boolean): RagAgent
 
 private fun printAnswer(answer: AgentAnswer) {
     println("Mode: ${answer.mode}")
+    println("Status: ${answer.status}")
     println("Question: ${answer.question}")
     println("Model: ${answer.model}")
     if (answer.mode == AnswerMode.WITH_RAG) {
@@ -184,13 +237,34 @@ private fun printAnswer(answer: AgentAnswer) {
         println("Retrieved chunks:")
         answer.retrievedChunks.forEachIndexed { index, chunk ->
             println(
-                "${index + 1}. ${chunk.filePath} / ${chunk.section} / " +
+                "${index + 1}. ${chunk.source} / ${chunk.filePath} / ${chunk.section} / chunkId=${chunk.chunkId} / " +
                     "score=${"%.4f".format(chunk.score)} / similarity=${"%.4f".format(chunk.similarityScore)}"
             )
         }
     }
     println()
     println(answer.answer)
+    if (answer.sources.isNotEmpty()) {
+        println()
+        println("Sources:")
+        answer.sources.forEachIndexed { index, source ->
+            println(
+                "${index + 1}. source=${source.source} / file=${source.filePath} / " +
+                    "section=${source.section} / chunkId=${source.chunkId}"
+            )
+        }
+    }
+    if (answer.quotes.isNotEmpty()) {
+        println()
+        println("Quotes:")
+        answer.quotes.forEachIndexed { index, quote ->
+            println(
+                "${index + 1}. source=${quote.source} / file=${quote.filePath} / " +
+                    "section=${quote.section} / chunkId=${quote.chunkId}"
+            )
+            println(quote.text)
+        }
+    }
 }
 
 private fun parseCommand(args: Array<String>): Command {
@@ -360,4 +434,18 @@ private fun printUsage() {
     println("  --relevance-threshold <0..1>")
     println("  --query-rewrite <on|off>")
     println("  --control-questions <path>")
+}
+
+private fun requestClarification(
+    input: BufferedReader,
+    prompt: String?,
+    label: String,
+    attempt: Int,
+): String? {
+    val effectivePrompt = prompt?.trim().takeUnless { it.isNullOrBlank() }
+        ?: "Уточните вопрос."
+    println(effectivePrompt)
+    print("$label #$attempt> ")
+    System.out.flush()
+    return input.readLine()
 }
